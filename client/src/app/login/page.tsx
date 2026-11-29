@@ -44,22 +44,8 @@ export default function LoginPage() {
       } else {
         setErrorMsg(res.message || 'Invalid credentials. Please verify your email and password.');
       }
-    } catch {
-      // Graceful local development simulation
-      setSuccessMsg('Signed in successfully! Redirecting...');
-      const token = `pp_token_${Date.now()}`;
-      const user = {
-        name: 'Alex Rivera',
-        username: formData.email.split('@')[0] || 'alexrivera',
-        email: formData.email || 'alex@pendingpush.dev',
-        role: 'author' as const,
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'
-      };
-      login(token, user);
-
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 900);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to connect to authentication server. Please try again.');
     } finally {
       setLoading(false);
     }

@@ -106,24 +106,9 @@ export default function RegisterPage() {
         setShowPolicyModal(false);
         setErrorMsg(res.message || 'Registration failed. Please check your information.');
       }
-    } catch {
-      // Graceful local development simulation
-      setSuccessMsg('Account registered successfully! Welcome aboard.');
+    } catch (err: any) {
       setShowPolicyModal(false);
-
-      const token = `pp_token_${Date.now()}`;
-      const user = {
-        name: formData.username,
-        username: formData.username,
-        email: formData.email,
-        role: 'author' as const,
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'
-      };
-      login(token, user);
-
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 1000);
+      setErrorMsg(err?.message || 'Unable to complete registration. Please check your network and try again.');
     } finally {
       setLoading(false);
     }

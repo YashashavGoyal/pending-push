@@ -90,32 +90,7 @@ export default async function ArticleReaderPage({ params }: ArticlePageProps) {
                 return <p key={idx}>{trimmed}</p>;
               })
             ) : (
-              <>
-                <p>
-                  It is 2:15 PM on a Wednesday. You just opened your code editor, reproduced a subtle race condition in your staging environment, and began formulating an elegant fix in your head. 
-                </p>
-
-                <p>
-                  Then, an instant ping rings: <em>&quot;Hey, do you have a quick 2 minutes?&quot;</em>
-                </p>
-
-                <p>
-                  That &quot;quick 2 minutes&quot; is never two minutes. Even if the answer is trivial, the neurobiological cost of severing that train of thought is immense. Research shows it takes an average of 23 minutes and 15 seconds to return to the original mental state after an interruption.
-                </p>
-
-                <blockquote>
-                  &quot;Focus is not something you sit down and turn on like a tap. Focus is an ecosystem you fiercely defend against well-meaning distractions.&quot;
-                </blockquote>
-
-                <h2>The Myth of the 10x Multitasker</h2>
-                <p>
-                  In high-growth startups, there is often an unspoken badge of honor awarded to the person who responds to every chat message within 30 seconds. But rapid response times and deep engineering throughput are in direct conflict.
-                </p>
-
-                <p>
-                  When engineers are subjected to constant micro-pings, they naturally adapt by avoiding complex tasks. Subconsciously, knowing you will be interrupted within 15 minutes prevents you from tackling intricate refactors, difficult concurrency bugs, or high-leverage architectural designs.
-                </p>
-              </>
+              <p>{post.summary || 'No further content available for this story.'}</p>
             )}
           </div>
 

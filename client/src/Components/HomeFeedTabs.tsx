@@ -93,27 +93,16 @@ export default function HomeFeedTabs({ initialStories }: HomeFeedTabsProps) {
             Your Following Feed is Quiet
           </h3>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', maxWidth: '520px', margin: '0 auto var(--space-6)' }}>
-            Follow system architects, staff engineers, and tutorial writers to see their latest pushes here in real time.
+            Follow authors, engineers, and contributors across Pending Push to see their latest publications here in real time.
           </p>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-4)', maxWidth: '640px', margin: '0 auto' }}>
-            <div style={{ padding: 'var(--space-4)', backgroundColor: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)', textAlign: 'left' }}>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>Alex Rivera</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>Fastify &amp; Systems</div>
-              <FollowButton authorId="alexrivera" />
-            </div>
-
-            <div style={{ padding: 'var(--space-4)', backgroundColor: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)', textAlign: 'left' }}>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>Elena Rostova</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>Distributed Systems</div>
-              <FollowButton authorId="elenarostova" />
-            </div>
-
-            <div style={{ padding: 'var(--space-4)', backgroundColor: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)', textAlign: 'left' }}>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>Marcus Vance</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>Next.js &amp; Architecture</div>
-              <FollowButton authorId="marcusv" />
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <button
+              onClick={() => setActiveTab('latest')}
+              className="btn btn-primary btn-sm"
+              style={{ borderRadius: 'var(--radius-full)' }}
+            >
+              Browse Latest Stories
+            </button>
           </div>
         </div>
       )}

@@ -11,12 +11,10 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<'profile' | 'sessions'>('profile');
 
   // Profile Form state
-  const [name, setName] = useState(user?.name || 'Alex Rivera');
-  const [handle, setHandle] = useState(user?.username || 'alexrivera');
-  const [email, setEmail] = useState(user?.email || 'alex@pendingpush.dev');
-  const [bio, setBio] = useState(
-    'Staff Engineer & Technical Writer. Building modern full-stack systems with Fastify and Next.js 15. Open source contributor and architecture advocate. Sharing notes over coffee.'
-  );
+  const [name, setName] = useState(user?.name || '');
+  const [handle, setHandle] = useState(user?.username || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [bio, setBio] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
   // Sessions state
@@ -110,7 +108,7 @@ export default function SettingsPage() {
                 <img
                   style={{ width: '4.5rem', height: '4.5rem', borderRadius: '999px', objectFit: 'cover', border: '2px solid var(--border-subtle)' }}
                   src={user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
-                  alt={user?.name || 'Alex Rivera'}
+                  alt={user?.name || 'User Profile'}
                 />
                 <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
                   <button type="button" className="btn btn-secondary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>Upload Photo</button>
