@@ -1,6 +1,6 @@
 import type { Post, TutorialTrack, Confession } from './types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000').replace(/\/+$/, '');
 
 function getAuthHeader(token?: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -705,6 +705,31 @@ export async function fetchPlatformStats(token?: string | null): Promise<Platfor
     totalComments: 0,
     totalClaps: 0
   };
+}
+
+export async function fetchAdminUsers(token?: string | null): Promise<any[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/users`, {
+      headers: getAuthHeader(token),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.users) ? data.users : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteAdminUser(userId: string, token?: string | null): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/${userId}/delete/user`, {
+      method: 'DELETE',
+      headers: getAuthHeader(token),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function updateUserRole(

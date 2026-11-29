@@ -10,6 +10,7 @@ import {
   AuthorTelemetry,
   fetchPlatformStats,
   PlatformStats,
+  fetchAdminUsers,
   updateUserRole
 } from '@/lib/api';
 import { Post } from '@/lib/types';
@@ -20,6 +21,8 @@ export default function DashboardPage() {
   const [savedBookmarks, setSavedBookmarks] = useState<Post[]>([]);
   const [telemetry, setTelemetry] = useState<AuthorTelemetry | null>(null);
   const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null);
+  const [usersList, setUsersList] = useState<any[]>([]);
+  const [flaggedQueue, setFlaggedQueue] = useState<any[]>([]);
 
   useEffect(() => {
     if (user?.role) {
@@ -28,25 +31,15 @@ export default function DashboardPage() {
     fetchBookmarks().then(setSavedBookmarks);
     fetchAuthorTelemetry().then(setTelemetry);
     fetchPlatformStats().then(setPlatformStats);
+    if (user?.role === 'admin') {
+      fetchAdminUsers().then(setUsersList);
+    }
   }, [user]);
 
   const handleRemoveBookmark = async (id: string, slug: string) => {
     await toggleBookmark(id);
     setSavedBookmarks(prev => prev.filter(b => b.id !== id && b.slug !== slug));
   };
-
-  const [usersList, setUsersList] = useState([
-    { id: 'u-1', name: 'Alex Rivera', username: 'alexrivera', email: 'alex@pendingpush.dev', role: 'admin', status: 'Active', postsCount: 28 },
-    { id: 'u-2', name: 'Marcus Vance', username: 'marcusv', email: 'marcus@systems.io', role: 'user', status: 'Active', postsCount: 14 },
-    { id: 'u-3', name: 'Elena Rostova', username: 'elenarostova', email: 'elena@arch.org', role: 'user', status: 'Active', postsCount: 9 },
-    { id: 'u-4', name: 'Sarah Chen', username: 'sarahc', email: 'sarah@ui-systems.dev', role: 'user', status: 'Active', postsCount: 6 },
-    { id: 'u-5', name: 'David Kim', username: 'dkim', email: 'david@rustnet.io', role: 'user', status: 'Suspended', postsCount: 2 },
-  ]);
-
-  const [flaggedQueue, setFlaggedQueue] = useState([
-    { id: 'rep-1', type: 'Confession', title: '"Dropped production audit database..."', reason: 'Contains internal AWS account alias', reportedBy: 'Automated Redactor', status: 'Pending Review' },
-    { id: 'rep-2', type: 'Dev Log', title: 'Zero-Copy Serialization RFC', reason: 'Suggested benchmark methodology clarification', reportedBy: 'Peer Reviewer', status: 'Under Review' },
-  ]);
 
   const toggleUserRole = async (id: string) => {
     const target = usersList.find(u => u.id === id);
@@ -97,8 +90,8 @@ export default function DashboardPage() {
             />
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-main)' }}>{user?.name || 'Alex Rivera'}</span>
-                <span className="text-muted" style={{ fontSize: '0.85rem' }}>@{user?.username || 'alexrivera'}</span>
+                <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-main)' }}>{user?.name || 'Author'}</span>
+                <span className="text-muted" style={{ fontSize: '0.85rem' }}>@{user?.username || 'user'}</span>
                 {activeRole === 'author' ? (
                   <span className="badge badge-dev" style={{ fontSize: '0.75rem' }}>
                     Specified Role: Author / Contributor
@@ -364,7 +357,7 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Registered Users</div>
                 <div className="metric-tile-number" style={{ color: 'var(--accent-indigo)' }}>
-                  {platformStats ? platformStats.totalUsers.toLocaleString() : '14,820'}
+                  {platformStats ? platformStats.totalUsers.toLocaleString() : '0'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>Active platform members</div>
               </div>
@@ -372,7 +365,7 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Published Pushes</div>
                 <div className="metric-tile-number">
-                  {platformStats ? platformStats.totalPublishedPosts.toLocaleString() : '3,120'}
+                  {platformStats ? platformStats.totalPublishedPosts.toLocaleString() : '0'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>Across 4 spaces</div>
               </div>
@@ -380,10 +373,10 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Community Claps &amp; Confessions</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {platformStats ? `${(platformStats.totalClaps / 1000).toFixed(1)}K` : '48.9K'}
+                  {platformStats ? `${(platformStats.totalClaps / 1000).toFixed(1)}K` : '0'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {platformStats ? `${platformStats.totalConfessions} anonymous confessions` : '842 confessions'}
+                  {platformStats ? `${platformStats.totalConfessions} anonymous confessions` : '0 confessions'}
                 </div>
               </div>
 
@@ -395,7 +388,7 @@ export default function DashboardPage() {
             </div>
 
             {/* Moderation Queue Card */}
-            {flaggedQueue.length > 0 && (
+            {flaggedQueue.length > 0 ? (
               <div className="card" style={{ padding: 'var(--space-6)', marginBottom: 'var(--space-6)', borderLeft: '4px solid var(--accent-rose)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                   <h2 className="title-section" style={{ fontSize: '1.15rem', margin: 0, color: 'var(--text-main)' }}>
@@ -449,6 +442,18 @@ export default function DashboardPage() {
                   ))}
                 </div>
               </div>
+            ) : (
+              <div className="card" style={{ padding: 'var(--space-5)', marginBottom: 'var(--space-6)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                  <span className="icon icon-sm" style={{ color: 'var(--accent-sage)' }}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                      <polyline points="22 4 12 14.01 9 11.01" />
+                    </svg>
+                  </span>
+                  <span>Moderation Queue is clear. No reports or flagged publications currently require review.</span>
+                </div>
+              </div>
             )}
 
             {/* User Directory & Role Promotion Table */}
@@ -476,48 +481,56 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {usersList.map(u => (
-                      <tr key={u.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{u.name}</div>
-                          <div style={{ fontSize: '0.775rem', color: 'var(--text-muted)' }}>@{u.username}</div>
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem', color: 'var(--text-secondary)' }}>{u.email}</td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          {u.role === 'admin' ? (
-                            <span className="badge badge-tutorial" style={{ backgroundColor: 'rgba(99, 102, 241, 0.12)', color: 'var(--accent-indigo)' }}>
-                              admin
-                            </span>
-                          ) : (
-                            <span className="badge badge-neutral">user (author)</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>{u.postsCount}</td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.3rem',
-                              fontSize: '0.8rem',
-                              color: u.status === 'Active' ? 'var(--status-emerald)' : 'var(--accent-rose)',
-                              fontWeight: 600
-                            }}
-                          >
-                            ● {u.status}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
-                          <button
-                            onClick={() => toggleUserRole(u.id)}
-                            className="btn btn-secondary btn-sm"
-                            style={{ padding: '0.25rem 0.65rem', fontSize: '0.775rem', borderRadius: 'var(--radius-full)' }}
-                          >
-                            {u.role === 'admin' ? 'Demote to Author' : 'Promote to Admin'}
-                          </button>
+                    {usersList.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ padding: 'var(--space-6)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No registered accounts returned or administrator authentication required.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      usersList.map(u => (
+                        <tr key={u.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{u.name || 'Anonymous User'}</div>
+                            <div style={{ fontSize: '0.775rem', color: 'var(--text-muted)' }}>@{u.username || 'user'}</div>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', color: 'var(--text-secondary)' }}>{u.email}</td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            {u.role === 'admin' ? (
+                              <span className="badge badge-tutorial" style={{ backgroundColor: 'rgba(99, 102, 241, 0.12)', color: 'var(--accent-indigo)' }}>
+                                admin
+                              </span>
+                            ) : (
+                              <span className="badge badge-neutral">user (author)</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>{u.postsCount ?? u._count?.posts ?? 0}</td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                fontSize: '0.8rem',
+                                color: (u.status || 'Active') === 'Active' ? 'var(--status-emerald)' : 'var(--accent-rose)',
+                                fontWeight: 600
+                              }}
+                            >
+                              ● {u.status || 'Active'}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
+                            <button
+                              onClick={() => toggleUserRole(u.id)}
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '0.25rem 0.65rem', fontSize: '0.775rem', borderRadius: 'var(--radius-full)' }}
+                            >
+                              {u.role === 'admin' ? 'Demote to Author' : 'Promote to Admin'}
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
