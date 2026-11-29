@@ -9,7 +9,7 @@ export const metadata = {
 export default async function DevLogsPage() {
   const devLogs = await fetchSpaceFeed('dev-logs');
   const spotlight = devLogs.length > 0 ? devLogs[0] : null;
-  const listLogs = devLogs.length > 1 ? devLogs.slice(1) : devLogs;
+  const listLogs = devLogs.slice(1);
 
   return (
     <main className="page-wrapper">

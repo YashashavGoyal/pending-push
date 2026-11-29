@@ -18,7 +18,13 @@ import { Post } from '@/lib/types';
 export default function StudioPage() {
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
-  const { user, token } = useAuth();
+  const { user, token, isAuthenticated, isLoading } = useAuth();
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, router]);
 
   const [title, setTitle] = useState('Zero-Copy Serialization in Fastify v5 with Avro');
   const [selectedSpace, setSelectedSpace] = useState('dev-logs');
@@ -321,7 +327,7 @@ End of Technical RFC • Ready for staging.
     let targetSlug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
     if (draftId) {
-      await updatePost(draftId, {
+      const updateRes = await updatePost(draftId, {
         title: title.trim(),
         content: source.trim(),
         summary: source.replace(/[#*`>]/g, '').slice(0, 160).trim(),
@@ -331,6 +337,7 @@ End of Technical RFC • Ready for staging.
         published: true
       }, token);
       await publishPost(draftId, token);
+      if (updateRes.post?.slug) targetSlug = updateRes.post.slug;
     } else {
       const res = await createPost({
         title: title.trim(),
@@ -350,8 +357,12 @@ End of Technical RFC • Ready for staging.
     setPublishNotification(`✓ Push committed to ${selectedSpace.toUpperCase()}! Redirecting...`);
 
     setTimeout(() => {
-      const spacePath = selectedSpace === 'dev-logs' ? '/dev-logs' : selectedSpace === 'articles' ? '/articles' : selectedSpace === 'tutorials' ? '/tutorials' : '/confessions';
-      router.push(`${spacePath}/${targetSlug}`);
+      if (selectedSpace === 'confessions') {
+        router.push('/confessions');
+      } else {
+        const spacePath = selectedSpace === 'dev-logs' ? '/dev-logs' : selectedSpace === 'articles' ? '/articles' : '/tutorials';
+        router.push(`${spacePath}/${targetSlug}`);
+      }
     }, 1200);
   };
 
@@ -577,6 +588,16 @@ End of Technical RFC • Ready for staging.
 
     return blocks;
   }, [source, copyStatus]);
+
+  if (isLoading || !isAuthenticated) {
+    return (
+      <main className="page-wrapper">
+        <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center' }}>
+          <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>Opening Author Studio...</div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div style={{ height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-app)' }}>

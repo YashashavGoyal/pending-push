@@ -9,7 +9,7 @@ export const metadata = {
 export default async function ArticlesPage() {
   const articles = await fetchSpaceFeed('articles');
   const featured = articles.length > 0 ? articles[0] : null;
-  const listArticles = articles.length > 1 ? articles.slice(1) : articles;
+  const listArticles = articles.slice(1);
 
   return (
     <main className="page-wrapper">

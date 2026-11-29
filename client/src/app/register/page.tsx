@@ -8,7 +8,13 @@ import { registerUser } from '@/lib/api';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, isAuthenticated, isLoading } = useAuth();
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.push('/dashboard');
+    }
+  }, [isLoading, isAuthenticated, router]);
   const [formData, setFormData] = useState({
     username: '',
     email: '',

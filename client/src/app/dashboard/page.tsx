@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import {
   fetchBookmarks,
@@ -16,7 +17,8 @@ import {
 import { Post } from '@/lib/types';
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, token, isAuthenticated, isLoading } = useAuth();
   const [activeRole, setActiveRole] = useState<'author' | 'admin'>('author');
   const [savedBookmarks, setSavedBookmarks] = useState<Post[]>([]);
   const [telemetry, setTelemetry] = useState<AuthorTelemetry | null>(null);
@@ -25,19 +27,28 @@ export default function DashboardPage() {
   const [flaggedQueue, setFlaggedQueue] = useState<any[]>([]);
 
   useEffect(() => {
-    if (user?.role) {
-      setActiveRole(user.role);
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
     }
-    fetchBookmarks().then(setSavedBookmarks);
-    fetchAuthorTelemetry().then(setTelemetry);
-    fetchPlatformStats().then(setPlatformStats);
+  }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
     if (user?.role === 'admin') {
-      fetchAdminUsers().then(setUsersList);
+      setActiveRole('admin');
+      fetchAdminUsers(token).then(setUsersList);
+    } else {
+      setActiveRole('author');
     }
-  }, [user]);
+
+    fetchBookmarks(token).then(setSavedBookmarks);
+    fetchAuthorTelemetry(token).then(setTelemetry);
+    fetchPlatformStats(token).then(setPlatformStats);
+  }, [user, token, isAuthenticated]);
 
   const handleRemoveBookmark = async (id: string, slug: string) => {
-    await toggleBookmark(id);
+    await toggleBookmark(id, token);
     setSavedBookmarks(prev => prev.filter(b => b.id !== id && b.slug !== slug));
   };
 
@@ -55,12 +66,22 @@ export default function DashboardPage() {
       })
     );
 
-    await updateUserRole(id, newRole);
+    await updateUserRole(id, newRole, token);
   };
 
   const handleDismissReport = (id: string) => {
     setFlaggedQueue(prev => prev.filter(r => r.id !== id));
   };
+
+  if (isLoading || !isAuthenticated) {
+    return (
+      <main className="page-wrapper">
+        <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center' }}>
+          <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>Loading developer dashboard...</div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page-wrapper">
@@ -110,50 +131,52 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Segmented Role Workspace Toggle */}
-          <div
-            style={{
-              display: 'flex',
-              gap: '0.25rem',
-              backgroundColor: 'var(--bg-subtle)',
-              padding: '0.25rem',
-              borderRadius: 'var(--radius-full)',
-              border: '1px solid var(--border-subtle)'
-            }}
-          >
-            <button
-              onClick={() => setActiveRole('author')}
+          {/* Segmented Role Workspace Toggle (Only available to Platform Administrators) */}
+          {user?.role === 'admin' && (
+            <div
               style={{
-                border: 'none',
-                background: activeRole === 'author' ? 'var(--brand-terracotta)' : 'transparent',
-                color: activeRole === 'author' ? '#ffffff' : 'var(--text-secondary)',
-                fontWeight: activeRole === 'author' ? 700 : 500,
-                padding: '0.45rem 1rem',
+                display: 'flex',
+                gap: '0.25rem',
+                backgroundColor: 'var(--bg-subtle)',
+                padding: '0.25rem',
                 borderRadius: 'var(--radius-full)',
-                fontSize: '0.825rem',
-                cursor: 'pointer',
-                transition: 'all var(--transition-fast)'
+                border: '1px solid var(--border-subtle)'
               }}
             >
-              Author Workspace
-            </button>
-            <button
-              onClick={() => setActiveRole('admin')}
-              style={{
-                border: 'none',
-                background: activeRole === 'admin' ? 'var(--accent-indigo)' : 'transparent',
-                color: activeRole === 'admin' ? '#ffffff' : 'var(--text-secondary)',
-                fontWeight: activeRole === 'admin' ? 700 : 500,
-                padding: '0.45rem 1rem',
-                borderRadius: 'var(--radius-full)',
-                fontSize: '0.825rem',
-                cursor: 'pointer',
-                transition: 'all var(--transition-fast)'
-              }}
-            >
-              Platform Admin Workspace
-            </button>
-          </div>
+              <button
+                onClick={() => setActiveRole('author')}
+                style={{
+                  border: 'none',
+                  background: activeRole === 'author' ? 'var(--brand-terracotta)' : 'transparent',
+                  color: activeRole === 'author' ? '#ffffff' : 'var(--text-secondary)',
+                  fontWeight: activeRole === 'author' ? 700 : 500,
+                  padding: '0.45rem 1rem',
+                  borderRadius: 'var(--radius-full)',
+                  fontSize: '0.825rem',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)'
+                }}
+              >
+                Author Workspace
+              </button>
+              <button
+                onClick={() => setActiveRole('admin')}
+                style={{
+                  border: 'none',
+                  background: activeRole === 'admin' ? 'var(--accent-indigo)' : 'transparent',
+                  color: activeRole === 'admin' ? '#ffffff' : 'var(--text-secondary)',
+                  fontWeight: activeRole === 'admin' ? 700 : 500,
+                  padding: '0.45rem 1rem',
+                  borderRadius: 'var(--radius-full)',
+                  fontSize: '0.825rem',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)'
+                }}
+              >
+                Platform Admin Workspace
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ----------------- 1. AUTHOR WORKSPACE VIEW ----------------- */}

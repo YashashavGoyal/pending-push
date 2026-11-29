@@ -1,13 +1,33 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useTheme } from '@/Components/ThemeProvider';
-import { useState } from 'react';
+import { useAuth } from '@/lib/auth-context';
 
 export default function PreferencesPage() {
+  const router = useRouter();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [ligatures, setLigatures] = useState(true);
   const [lineNumbers, setLineNumbers] = useState(true);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, router]);
+
+  if (isLoading || !isAuthenticated) {
+    return (
+      <main className="page-wrapper">
+        <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center' }}>
+          <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>Loading preferences...</div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page-wrapper">
@@ -18,7 +38,7 @@ export default function PreferencesPage() {
           <aside className="settings-sidebar">
             <Link href="/settings" className="settings-tab-link">Profile &amp; Credentials</Link>
             <Link href="/preferences" className="settings-tab-link active">Display Preferences</Link>
-            <Link href="/profile/alexrivera" className="settings-tab-link">View Public Profile</Link>
+            <Link href={`/profile/${user?.username || 'alexrivera'}`} className="settings-tab-link">View Public Profile</Link>
           </aside>
 
           <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>

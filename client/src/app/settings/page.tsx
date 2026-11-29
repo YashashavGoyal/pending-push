@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { fetchActiveSessions, revokeSession, revokeOtherSessions, DeviceSession } from '@/lib/api';
+import { fetchActiveSessions, revokeSession, revokeOtherSessions, DeviceSession, updateUserProfile, fetchUserProfile } from '@/lib/api';
 
 export default function SettingsPage() {
-  const { user, token, login } = useAuth();
+  const router = useRouter();
+  const { user, token, login, isAuthenticated, isLoading } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'sessions'>('profile');
 
@@ -14,7 +16,7 @@ export default function SettingsPage() {
   const [name, setName] = useState(user?.name || '');
   const [handle, setHandle] = useState(user?.username || '');
   const [email, setEmail] = useState(user?.email || '');
-  const [bio, setBio] = useState('');
+  const [bio, setBio] = useState(user?.bio || '');
   const [isSaved, setIsSaved] = useState(false);
 
   // Sessions state
@@ -23,12 +25,22 @@ export default function SettingsPage() {
   const [sessionsMsg, setSessionsMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
     if (user) {
       setName(user.name);
       setHandle(user.username);
       setEmail(user.email);
+      if (user.bio) setBio(user.bio);
+      fetchUserProfile(user.username, token).then(prof => {
+        if (prof?.bio) setBio(prof.bio);
+      });
     }
-  }, [user]);
+  }, [user, token]);
 
   useEffect(() => {
     if (activeTab === 'sessions') {
@@ -40,14 +52,19 @@ export default function SettingsPage() {
     }
   }, [activeTab, token]);
 
-  const handleSubmitProfile = (e: React.FormEvent) => {
+  const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (user && token) {
+      await updateUserProfile({
+        name: name.trim(),
+        bio: bio.trim() || null
+      }, token);
       login(token, {
         ...user,
         name: name.trim(),
         username: handle.trim(),
-        email: email.trim()
+        email: email.trim(),
+        bio: bio.trim()
       });
     }
     setIsSaved(true);
@@ -67,6 +84,16 @@ export default function SettingsPage() {
     setSessionsMsg('Logged out from all other remote device sessions.');
     setTimeout(() => setSessionsMsg(null), 3000);
   };
+
+  if (isLoading || !isAuthenticated) {
+    return (
+      <main className="page-wrapper">
+        <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center' }}>
+          <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>Loading account settings...</div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page-wrapper">

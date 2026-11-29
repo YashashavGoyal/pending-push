@@ -7,6 +7,7 @@ import {
   ClapResult,
   CommentItem,
   PostWithAuthor,
+  User,
   UserPublicProfile,
   PaginatedQuery,
   PaginatedResult,
@@ -64,24 +65,40 @@ export class InteractionService {
     return this.interactionRepository.isBookmarked(postId, userId);
   }
 
+  private async resolveUser(identifier: string) {
+    let user: User | null = null;
+    try {
+      user = await this.userRepository.findById(identifier);
+    } catch {
+      // Catch potential DB syntax error if identifier is not a valid UUID
+      user = null;
+    }
+
+    if (!user) {
+      user = await this.userRepository.findByUsername(identifier);
+    }
+
+    if (!user) {
+      throw new NotFoundError('User not found');
+    }
+    return user;
+  }
+
   public async getUserBookmarks(
     targetUserId: string,
     requesterUserId?: string,
     pagination?: PaginatedQuery
   ): Promise<PaginatedResult<PostWithAuthor>> {
-    const targetUser = await this.userRepository.findById(targetUserId);
-    if (!targetUser) {
-      throw new NotFoundError('User not found');
-    }
+    const targetUser = await this.resolveUser(targetUserId);
 
-    const isOwner = Boolean(requesterUserId && requesterUserId === targetUserId);
+    const isOwner = Boolean(requesterUserId && requesterUserId === targetUser.id);
 
     // Privacy guard: verify if reading list is visible to the requester
     if (!isOwner && !targetUser.config.privacy.showReadingList) {
       throw new ForbiddenError('This user has set their reading list to private');
     }
 
-    return this.interactionRepository.getUserBookmarks(targetUserId, pagination);
+    return this.interactionRepository.getUserBookmarks(targetUser.id, pagination);
   }
 
   // ================= FOLLOWS =================
@@ -90,16 +107,17 @@ export class InteractionService {
       throw new BadRequestError('You cannot follow yourself');
     }
 
-    const targetUser = await this.userRepository.findById(followingId);
-    if (!targetUser) {
-      throw new NotFoundError('Target user not found');
+    const targetUser = await this.resolveUser(followingId);
+
+    if (followerId === targetUser.id) {
+      throw new BadRequestError('You cannot follow yourself');
     }
 
-    const following = await this.interactionRepository.toggleFollow(followerId, followingId);
+    const following = await this.interactionRepository.toggleFollow(followerId, targetUser.id);
 
     if (following && this.realtimeService) {
       this.realtimeService
-        .notifyUser(followingId, 'user:notification', {
+        .notifyUser(targetUser.id, 'user:notification', {
           type: 'follow',
           actorId: followerId,
         })
@@ -110,7 +128,20 @@ export class InteractionService {
   }
 
   public async isFollowing(followerId: string, followingId: string): Promise<boolean> {
-    return this.interactionRepository.isFollowing(followerId, followingId);
+    let targetId = followingId;
+    try {
+      const user = await this.userRepository.findById(followingId);
+      if (user) {
+        targetId = user.id;
+      } else {
+        const byUsername = await this.userRepository.findByUsername(followingId);
+        if (byUsername) targetId = byUsername.id;
+      }
+    } catch {
+      const byUsername = await this.userRepository.findByUsername(followingId);
+      if (byUsername) targetId = byUsername.id;
+    }
+    return this.interactionRepository.isFollowing(followerId, targetId);
   }
 
   public async getFollowers(
@@ -118,17 +149,14 @@ export class InteractionService {
     requesterUserId?: string,
     pagination?: PaginatedQuery
   ): Promise<PaginatedResult<UserPublicProfile>> {
-    const targetUser = await this.userRepository.findById(targetUserId);
-    if (!targetUser) {
-      throw new NotFoundError('User not found');
-    }
+    const targetUser = await this.resolveUser(targetUserId);
 
-    const isOwner = Boolean(requesterUserId && requesterUserId === targetUserId);
+    const isOwner = Boolean(requesterUserId && requesterUserId === targetUser.id);
     if (!isOwner && !targetUser.config.privacy.showFollowersList) {
       throw new ForbiddenError('This user has set their followers list to private');
     }
 
-    return this.interactionRepository.getFollowers(targetUserId, pagination);
+    return this.interactionRepository.getFollowers(targetUser.id, pagination);
   }
 
   public async getFollowing(
@@ -136,17 +164,14 @@ export class InteractionService {
     requesterUserId?: string,
     pagination?: PaginatedQuery
   ): Promise<PaginatedResult<UserPublicProfile>> {
-    const targetUser = await this.userRepository.findById(targetUserId);
-    if (!targetUser) {
-      throw new NotFoundError('User not found');
-    }
+    const targetUser = await this.resolveUser(targetUserId);
 
-    const isOwner = Boolean(requesterUserId && requesterUserId === targetUserId);
+    const isOwner = Boolean(requesterUserId && requesterUserId === targetUser.id);
     if (!isOwner && !targetUser.config.privacy.showFollowersList) {
       throw new ForbiddenError('This user has set their following list to private');
     }
 
-    return this.interactionRepository.getFollowing(targetUserId, pagination);
+    return this.interactionRepository.getFollowing(targetUser.id, pagination);
   }
 
   public async getFollowingFeed(userId: string, pagination?: PaginatedQuery): Promise<PaginatedResult<PostWithAuthor>> {

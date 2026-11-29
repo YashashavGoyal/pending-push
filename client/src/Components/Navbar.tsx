@@ -18,8 +18,8 @@ export default function Navbar() {
     setMounted(true);
   }, []);
 
-  // 1. Completely hide navbar on focused auth and studio pages (/login, /register, /studio)
-  if (pathname === '/login' || pathname === '/register' || pathname === '/studio') {
+  // 1. Completely hide navbar on focused auth and studio pages (/login, /register, /studio, /admin/login)
+  if (pathname === '/login' || pathname === '/register' || pathname === '/studio' || pathname === '/admin/login') {
     return null;
   }
 

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import FollowButton from '@/Components/FollowButton';
 import ActivityHeatmap from '@/Components/ActivityHeatmap';
-import { fetchUserActivity } from '@/lib/api';
+import { fetchUserActivity, fetchUserProfile } from '@/lib/api';
 
 interface ProfileProps {
   params: Promise<{ username: string }>;
@@ -9,15 +9,25 @@ interface ProfileProps {
 
 export async function generateMetadata({ params }: ProfileProps) {
   const { username } = await params;
+  const profile = await fetchUserProfile(username || 'alexrivera');
   return {
-    title: `${username} — Pending Push Developer Profile`,
-    description: `Public developer profile and readership insights for ${username}.`
+    title: `${profile?.name || username} — Pending Push Developer Profile`,
+    description: profile?.bio || `Public developer profile and readership insights for ${username}.`
   };
 }
 
 export default async function ProfilePage({ params }: ProfileProps) {
   const { username } = await params;
-  const activity = await fetchUserActivity(username || 'alexrivera');
+  const [activity, profile] = await Promise.all([
+    fetchUserActivity(username || 'alexrivera'),
+    fetchUserProfile(username || 'alexrivera')
+  ]);
+
+  const displayName = profile?.name || username || 'Alex Rivera';
+  const displayAvatar = profile?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80";
+  const displayBio = profile?.bio || 'Staff Engineer & Technical Writer. Building modern full-stack systems with Fastify and Next.js 15. Open source contributor and architecture advocate. Sharing notes over coffee.';
+  const displayRole = profile?.role === 'admin' ? 'Security Admin' : 'Staff Engineer';
+  const targetId = profile?.id || username;
 
   return (
     <main className="page-wrapper">
@@ -30,13 +40,13 @@ export default async function ProfilePage({ params }: ProfileProps) {
             <div style={{ display: 'flex', gap: 'var(--space-6)', alignItems: 'center', flexWrap: 'wrap' }}>
               <img
                 style={{ width: '5.5rem', height: '5.5rem', borderRadius: '999px', objectFit: 'cover', border: '3px solid var(--brand-terracotta)' }}
-                src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80"
-                alt="Alex Rivera"
+                src={displayAvatar}
+                alt={displayName}
               />
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-                  <h1 style={{ fontSize: '1.85rem', fontWeight: 800, fontFamily: 'var(--font-display)', margin: 0 }}>Alex Rivera</h1>
-                  <span className="badge badge-dev">Staff Engineer</span>
+                  <h1 style={{ fontSize: '1.85rem', fontWeight: 800, fontFamily: 'var(--font-display)', margin: 0 }}>{displayName}</h1>
+                  <span className="badge badge-dev">{displayRole}</span>
                   <span className="badge badge-neutral">✓ Verified Dev</span>
                 </div>
                 <div style={{ fontSize: '0.885rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
@@ -44,19 +54,19 @@ export default async function ProfilePage({ params }: ProfileProps) {
                 </div>
                 
                 <p style={{ color: 'var(--text-secondary)', maxWidth: '620px', fontSize: '0.95rem', marginTop: '0.6rem', lineHeight: 1.6 }}>
-                  Staff Engineer &amp; Technical Writer. Building modern full-stack systems with Fastify and Next.js 15. Open source contributor and architecture advocate. Sharing notes over coffee.
+                  {displayBio}
                 </p>
 
                 <div style={{ display: 'flex', gap: 'var(--space-5)', marginTop: 'var(--space-4)', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  <span><strong style={{ color: 'var(--text-main)' }}>1,240</strong> Followers</span>
-                  <span><strong style={{ color: 'var(--text-main)' }}>189</strong> Following</span>
-                  <span><a href="#" style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>alexrivera.dev</a></span>
+                  <span><strong style={{ color: 'var(--text-main)' }}>{profile?.followersCount ?? '1,240'}</strong> Followers</span>
+                  <span><strong style={{ color: 'var(--text-main)' }}>{profile?.followingCount ?? '189'}</strong> Following</span>
+                  <span><a href="#" style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>{username}.dev</a></span>
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
-              <FollowButton authorId={username || 'alexrivera'} initialFollowers={1240} />
+              <FollowButton authorId={targetId} initialFollowers={profile?.followersCount || 1240} />
               <Link href="/settings" className="btn btn-secondary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>Edit Profile</Link>
             </div>
 

@@ -6,8 +6,9 @@ export interface User {
   name: string;
   username: string;
   email: string;
-  role: 'author' | 'admin';
+  role: 'author' | 'admin' | 'user';
   avatar?: string;
+  bio?: string;
 }
 
 interface AuthContextType {

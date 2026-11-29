@@ -2,9 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { Confession } from '@/lib/types';
-import { createPost, fetchConfessions } from '@/lib/api';
+import { createPost, fetchConfessions, clapPost } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 
 export default function ConfessionsPage() {
+  const { token } = useAuth();
   const [confessions, setConfessions] = useState<Confession[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<'all' | 'incidents' | 'imposter' | 'career' | 'latenight'>('all');
@@ -22,19 +24,22 @@ export default function ConfessionsPage() {
   }, []);
 
   const handleRelate = (id: string) => {
+    const isRelated = relatedIds[id];
     setConfessions(prev =>
       prev.map(c => {
         if (c.id === id) {
-          const isRelated = relatedIds[id];
           return {
             ...c,
-            relates: isRelated ? c.relates - 1 : c.relates + 1
+            relates: isRelated ? Math.max(0, c.relates - 1) : c.relates + 1
           };
         }
         return c;
       })
     );
     setRelatedIds(prev => ({ ...prev, [id]: !prev[id] }));
+    if (!isRelated) {
+      clapPost(id, 1, token).catch(() => {});
+    }
   };
 
   const handleSubmitConfession = async (e: React.FormEvent) => {

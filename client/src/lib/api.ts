@@ -120,7 +120,7 @@ export async function fetchFeed(format?: string): Promise<{ featured: Post | nul
     const stories = rawPosts.map(normalizePost);
     return {
       featured: stories.length > 0 ? stories[0] : null,
-      stories: stories.length > 1 ? stories.slice(1) : (stories.length === 1 ? stories : [])
+      stories: stories.slice(1)
     };
   } catch {
     return {
@@ -355,11 +355,14 @@ export async function loginUser(
   body: { email?: string; username?: string; password?: string; role?: string }
 ): Promise<{ success: boolean; token?: string; user?: any; message?: string }> {
   try {
-    const endpoint = body.role === 'admin' ? `${API_BASE}/api/auth/admin-login` : `${API_BASE}/api/auth/login`;
+    const endpoint = body.role === 'admin' ? `${API_BASE}/api/admin/login` : `${API_BASE}/api/auth/login`;
+    const payload = body.role === 'admin'
+      ? { username: body.username || body.email, password: body.password }
+      : { email: body.email || body.username, password: body.password };
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(payload)
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
@@ -367,7 +370,7 @@ export async function loginUser(
         name: body.role === 'admin' ? 'Security Admin' : (body.email?.split('@')[0] || 'User'),
         username: body.role === 'admin' ? 'admin' : (body.email?.split('@')[0] || 'user'),
         email: body.email || '',
-        role: body.role || 'author',
+        role: body.role === 'admin' ? 'admin' : 'author',
         avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'
       };
       return { success: true, token: data.accessToken || data.token, user, message: data.message };
@@ -607,6 +610,58 @@ export interface ActivityHeatmapData {
   totalContributions: number;
   currentStreak: number;
   longestStreak: number;
+}
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  name: string;
+  bio?: string | null;
+  avatarUrl?: string | null;
+  role: string;
+  isPrivate?: boolean;
+  isOwner?: boolean;
+  followersCount?: number;
+  followingCount?: number;
+  storiesCount?: number;
+  createdAt?: string;
+}
+
+export async function fetchUserProfile(
+  username: string,
+  token?: string | null
+): Promise<UserProfile | null> {
+  try {
+    const res = await fetch(`${API_BASE}/api/user/${username}`, {
+      headers: getAuthHeader(token),
+      next: { revalidate: 60 }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.profile || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateUserProfile(
+  data: { name?: string; bio?: string | null; avatarUrl?: string | null },
+  token?: string | null
+): Promise<{ success: boolean; profile?: any; message?: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/user/me/profile`, {
+      method: 'PATCH',
+      headers: getAuthHeader(token),
+      body: JSON.stringify(data)
+    });
+    const result = await res.json().catch(() => ({}));
+    if (res.ok) {
+      return { success: true, profile: result.profile, message: result.message };
+    }
+    return { success: false, message: result.message || 'Failed to update profile' };
+  } catch (err: any) {
+    return { success: false, message: err?.message || 'Network error updating profile' };
+  }
 }
 
 export async function fetchUserActivity(
