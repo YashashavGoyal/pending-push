@@ -45,22 +45,8 @@ export default function AdminLoginPage() {
       } else {
         setErrorMsg(res.message || 'Access denied. Invalid administrator credentials or privileges.');
       }
-    } catch {
-      // Graceful local development simulation
-      setSuccessMsg('Administrator authenticated! Redirecting to Operations Console...');
-      const token = `pp_token_admin_${Date.now()}`;
-      const user = {
-        name: 'Security Admin',
-        username: 'admin',
-        email: 'admin@pendingpush.dev',
-        role: 'admin' as const,
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'
-      };
-      login(token, user);
-
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 900);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to connect to security authentication service. Please try again.');
     } finally {
       setLoading(false);
     }
