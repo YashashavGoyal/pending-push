@@ -142,7 +142,9 @@ export default function PreferencesPage() {
           <aside className="settings-sidebar">
             <Link href="/settings" className="settings-tab-link">Profile &amp; Credentials</Link>
             <Link href="/preferences" className="settings-tab-link active">Display Preferences</Link>
-            <Link href={`/profile/${user?.username || 'alexrivera'}`} className="settings-tab-link">View Public Profile</Link>
+            {user?.username && (
+              <Link href={`/profile/${user.username}`} className="settings-tab-link">View Public Profile</Link>
+            )}
           </aside>
 
           <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>

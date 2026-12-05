@@ -227,33 +227,33 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Story Views</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {telemetry ? (telemetry.totalViews >= 1000 ? `${(telemetry.totalViews / 1000).toFixed(1)}K` : telemetry.totalViews) : '318.5K'}
+                  {telemetry ? (telemetry.totalViews >= 1000 ? `${(telemetry.totalViews / 1000).toFixed(1)}K` : telemetry.totalViews.toLocaleString()) : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>+24.1% this month</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Across your published spaces</div>
               </div>
 
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Reader Claps</div>
                 <div className="metric-tile-number">
-                  {telemetry ? telemetry.totalClaps.toLocaleString() : '6,890'}
+                  {telemetry ? telemetry.totalClaps.toLocaleString() : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>+18.4% this month</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Cumulative reader appreciation</div>
               </div>
 
               <div className="metric-tile">
                 <div className="metric-tile-title">Active Followers</div>
                 <div className="metric-tile-number">
-                  {telemetry ? telemetry.totalFollowers.toLocaleString() : '1,240'}
+                  {telemetry ? telemetry.totalFollowers.toLocaleString() : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>+84 new readers</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Developers following your work</div>
               </div>
 
               <div className="metric-tile">
                 <div className="metric-tile-title">Avg. Reader Retention</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {telemetry ? `${telemetry.avgRetentionRate}%` : '78.4%'}
+                  {telemetry ? `${telemetry.avgRetentionRate}%` : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>top 5% of creators</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Estimated read-through score</div>
               </div>
             </div>
 
@@ -262,7 +262,7 @@ export default function DashboardPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                 <h2 className="title-section" style={{ fontSize: '1.15rem', margin: 0 }}>My Published &amp; Pending Pushes</h2>
                 <span className="badge badge-neutral">
-                  {telemetry ? `${telemetry.recentStories.length} entries` : '3 entries'}
+                  {telemetry ? `${telemetry.recentStories.length} ${telemetry.recentStories.length === 1 ? 'entry' : 'entries'}` : 'Loading...'}
                 </span>
               </div>
 
@@ -278,37 +278,48 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(telemetry?.recentStories || []).map(st => (
-                      <tr key={st.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                        <td style={{ padding: '0.85rem 0.5rem', fontWeight: 600 }}>
-                          {st.status === 'published' ? (
-                            <Link href={`/${st.format === 'dev_log' ? 'dev-logs' : st.format === 'tutorial' ? 'tutorials' : 'articles'}/${st.slug}`} style={{ color: 'var(--text-main)' }}>
-                              {st.title}
-                            </Link>
-                          ) : (
-                            <span style={{ color: 'var(--text-secondary)' }}>{st.title}</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <span className={`badge ${st.format.includes('dev') ? 'badge-dev' : st.format.includes('tut') ? 'badge-tutorial' : 'badge-neutral'}`}>
-                            {st.format}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <span className={`badge ${st.status === 'published' ? 'badge-tutorial' : 'badge-neutral'}`}>
-                            {st.status}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          {st.viewsCount > 0 ? st.viewsCount.toLocaleString() : '—'}
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
-                          <Link href={`/studio?id=${encodeURIComponent(st.id)}`} className={`btn ${st.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm`} style={{ padding: '0.2rem 0.6rem' }}>
-                            {st.status === 'published' ? 'Edit' : 'Resume'}
+                    {telemetry && telemetry.recentStories.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: '1.25rem 0.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No pushes created yet.{' '}
+                          <Link href="/studio" style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>
+                            Open Author Studio &rarr;
                           </Link>
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      (telemetry?.recentStories || []).map(st => (
+                        <tr key={st.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '0.85rem 0.5rem', fontWeight: 600 }}>
+                            {st.status === 'published' ? (
+                              <Link href={`/${st.format === 'dev_log' ? 'dev-logs' : st.format === 'tutorial' ? 'tutorials' : 'articles'}/${st.slug}`} style={{ color: 'var(--text-main)' }}>
+                                {st.title}
+                              </Link>
+                            ) : (
+                              <span style={{ color: 'var(--text-secondary)' }}>{st.title}</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span className={`badge ${st.format.includes('dev') ? 'badge-dev' : st.format.includes('tut') ? 'badge-tutorial' : 'badge-neutral'}`}>
+                              {st.format}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span className={`badge ${st.status === 'published' ? 'badge-tutorial' : 'badge-neutral'}`}>
+                              {st.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            {st.viewsCount > 0 ? st.viewsCount.toLocaleString() : '—'}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
+                            <Link href={`/studio?id=${encodeURIComponent(st.id)}`} className={`btn ${st.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm`} style={{ padding: '0.2rem 0.6rem' }}>
+                              {st.status === 'published' ? 'Edit' : 'Resume'}
+                            </Link>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -403,7 +414,7 @@ export default function DashboardPage() {
                 </p>
               </div>
               <span className="badge badge-tutorial" style={{ backgroundColor: 'rgba(99, 102, 241, 0.12)', color: 'var(--accent-indigo)', fontSize: '0.85rem', padding: '0.4rem 0.8rem' }}>
-                System Status: All Nodes Healthy
+                {platformStats ? 'Live Platform Telemetry' : 'Loading Telemetry...'}
               </span>
             </div>
 
@@ -412,7 +423,7 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Registered Users</div>
                 <div className="metric-tile-number" style={{ color: 'var(--accent-indigo)' }}>
-                  {platformStats ? platformStats.totalUsers.toLocaleString() : '0'}
+                  {platformStats ? platformStats.totalUsers.toLocaleString() : '—'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>Active platform members</div>
               </div>
@@ -420,7 +431,7 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Published Pushes</div>
                 <div className="metric-tile-number">
-                  {platformStats ? platformStats.totalPublishedPosts.toLocaleString() : '0'}
+                  {platformStats ? platformStats.totalPublishedPosts.toLocaleString() : '—'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>Across 4 spaces</div>
               </div>
@@ -428,10 +439,14 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Community Claps &amp; Confessions</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {platformStats ? `${(platformStats.totalClaps / 1000).toFixed(1)}K` : '0'}
+                  {platformStats
+                    ? platformStats.totalClaps >= 1000
+                      ? `${(platformStats.totalClaps / 1000).toFixed(1)}K`
+                      : platformStats.totalClaps.toLocaleString()
+                    : '—'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {platformStats ? `${platformStats.totalConfessions} anonymous confessions` : '0 confessions'}
+                  {platformStats ? `${platformStats.totalConfessions} anonymous confessions` : '—'}
                 </div>
               </div>
 

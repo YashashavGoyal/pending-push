@@ -206,7 +206,9 @@ export default function SettingsPage() {
               Active Devices &amp; Security
             </button>
             <Link href="/preferences" className="settings-tab-link">Display Preferences</Link>
-            <Link href={`/profile/${user?.username || 'alexrivera'}`} className="settings-tab-link">View Public Profile</Link>
+            {user?.username && (
+              <Link href={`/profile/${user.username}`} className="settings-tab-link">View Public Profile</Link>
+            )}
           </aside>
 
           {/* TAB 1: PROFILE & CREDENTIALS */}
