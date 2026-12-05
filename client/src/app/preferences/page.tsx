@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTheme } from '@/Components/ThemeProvider';
 import { useAuth } from '@/lib/auth-context';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 import { fetchUserPreferences, updateUserPreferences, UserPreferences } from '@/lib/api';
 import { useLocalStorageValue, setLocalStorageValue } from '@/lib/storage-store';
 
@@ -45,7 +46,7 @@ export default function PreferencesPage() {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.push('/login');
+      router.replace(buildAuthHref('/login', getCurrentRelativeUrl()));
     }
   }, [isLoading, isAuthenticated, router]);
 

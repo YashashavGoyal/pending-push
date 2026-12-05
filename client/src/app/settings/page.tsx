@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 import { fetchActiveSessions, revokeSession, revokeOtherSessions, DeviceSession, updateUserProfile, fetchUserProfile } from '@/lib/api';
 
 const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80';
@@ -50,7 +51,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.push('/login');
+      router.replace(buildAuthHref('/login', getCurrentRelativeUrl()));
     }
   }, [isLoading, isAuthenticated, router]);
 

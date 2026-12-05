@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { clapPost, toggleBookmark, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useToast } from './ToastProvider';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
 interface StoryInteractionsProps {
   postId: string;
@@ -20,6 +22,7 @@ export default function StoryInteractions({
   layout = 'bar',
 }: StoryInteractionsProps) {
   const { user, token, isAuthenticated } = useAuth();
+  const { toast } = useToast();
   const hydrationKey = `${user?.id || 'guest'}:${postId}`;
 
   const [interactionState, setInteractionState] = useState<{
@@ -82,7 +85,13 @@ export default function StoryInteractions({
   // Handle clapping
   const handleClap = async () => {
     if (!isAuthenticated) {
-      setActionError('Sign in to clap for this story.');
+      toast.warning('Sign in to clap for this story and keep your claps saved.', {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl()),
+        },
+      });
       return;
     }
     if (userClaps >= 50) return;
@@ -120,14 +129,22 @@ export default function StoryInteractions({
         bookmarked: prev.key === hydrationKey ? prev.bookmarked : activeBookmarked,
       }));
       setRelatesState({ postId, count: prevRelates });
-      setActionError(res.message || 'Unable to save clap.');
+      const errMsg = res.message || 'Unable to save clap.';
+      setActionError(errMsg);
+      toast.error(errMsg);
     }
   };
 
   // Handle bookmarking
   const handleBookmark = async () => {
     if (!isAuthenticated) {
-      setActionError('Sign in to bookmark stories.');
+      toast.warning('Sign in to bookmark stories into your reading list.', {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl()),
+        },
+      });
       return;
     }
 
@@ -146,13 +163,16 @@ export default function StoryInteractions({
         userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
         bookmarked: res.bookmarked,
       }));
+      toast.success(res.bookmarked ? 'Saved to your reading list.' : 'Removed from your reading list.');
     } else {
       setInteractionState((prev) => ({
         key: hydrationKey,
         userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
         bookmarked: prevState,
       }));
-      setActionError(res.message || 'Unable to update bookmark.');
+      const errMsg = res.message || 'Unable to update bookmark.';
+      setActionError(errMsg);
+      toast.error(errMsg);
     }
   };
 

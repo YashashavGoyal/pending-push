@@ -1,15 +1,22 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { loginUser } from '@/lib/api';
+import { buildAuthHref, getSafeRedirectPath } from '@/lib/redirect-utils';
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawNext =
+    searchParams.get('next') || searchParams.get('redirect') || searchParams.get('returnTo');
+  const redirectTarget = getSafeRedirectPath(rawNext, '/dashboard');
+  const registerHref = buildAuthHref('/register', rawNext);
   const { login, isAuthenticated, isLoading } = useAuth();
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasSubmittedRef = useRef(false);
   const [showForgotHint, setShowForgotHint] = useState(false);
 
   useEffect(() => {
@@ -19,10 +26,10 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
-      router.push('/dashboard');
+    if (!isLoading && isAuthenticated && !hasSubmittedRef.current) {
+      router.replace(redirectTarget);
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, redirectTarget, router]);
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -49,13 +56,18 @@ export default function LoginPage() {
       });
 
       if (res.success && res.token) {
-        setSuccessMsg(res.message || 'Logged in successfully! Redirecting...');
+        hasSubmittedRef.current = true;
+        setSuccessMsg(
+          rawNext
+            ? `Signed in! Returning you to ${redirectTarget}...`
+            : res.message || 'Logged in successfully! Redirecting...'
+        );
         login(res.token, res.user);
 
         if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
         redirectTimerRef.current = setTimeout(() => {
-          router.push('/dashboard');
-        }, 1000);
+          router.replace(redirectTarget);
+        }, 700);
       } else {
         setErrorMsg(res.message || 'Invalid credentials. Please verify your email and password.');
       }
@@ -138,6 +150,22 @@ export default function LoginPage() {
 
         {/* Card Form */}
         <div className="card" style={{ padding: 'var(--space-8)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-card)' }}>
+
+          {rawNext && !successMsg && (
+            <div
+              style={{
+                backgroundColor: 'rgba(249, 115, 22, 0.08)',
+                border: '1px solid rgba(249, 115, 22, 0.22)',
+                color: 'var(--text-secondary)',
+                padding: '0.55rem 0.85rem',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '0.8rem',
+                marginBottom: 'var(--space-4)'
+              }}
+            >
+              Sign in to continue to <code style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>{redirectTarget}</code>
+            </div>
+          )}
           
           {errorMsg && (
             <div
@@ -249,7 +277,7 @@ export default function LoginPage() {
 
           <div style={{ textAlign: 'center', marginTop: 'var(--space-6)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border-subtle)', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
             Don&apos;t have an account?{' '}
-            <Link href="/register" style={{ color: 'var(--brand-terracotta)', fontWeight: 700 }}>
+            <Link href={registerHref} style={{ color: 'var(--brand-terracotta)', fontWeight: 700 }}>
               Join Pending Push &rarr;
             </Link>
           </div>
@@ -258,5 +286,21 @@ export default function LoginPage() {
 
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="page-wrapper">
+          <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading sign-in form...
+          </div>
+        </main>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

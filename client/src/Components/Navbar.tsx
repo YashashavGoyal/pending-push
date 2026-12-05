@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useTheme } from './ThemeProvider';
 import { useAuth } from '@/lib/auth-context';
 import { useIsClient } from '@/lib/storage-store';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -14,6 +15,10 @@ export default function Navbar() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const mounted = useIsClient();
+
+  const currentUrl = mounted ? getCurrentRelativeUrl() : pathname;
+  const loginHref = buildAuthHref('/login', currentUrl);
+  const registerHref = buildAuthHref('/register', currentUrl);
 
   // 1. Completely hide navbar on focused auth and studio pages (/login, /register, /studio, /admin/login)
   if (pathname === '/login' || pathname === '/register' || pathname === '/studio' || pathname === '/admin/login') {
@@ -264,14 +269,14 @@ export default function Navbar() {
             /* LOGGED OUT STATE */
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <Link
-                href="/login"
+                href={loginHref}
                 className="btn btn-secondary btn-sm"
                 style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.85rem' }}
               >
                 Sign In
               </Link>
               <Link
-                href="/register"
+                href={registerHref}
                 className="btn btn-primary btn-sm"
                 style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.85rem' }}
               >
@@ -324,8 +329,8 @@ export default function Navbar() {
             </>
           ) : (
             <>
-              <Link href="/login" className="dropdown-link" onClick={() => setMobileDrawerOpen(false)} style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>Sign In</Link>
-              <Link href="/register" className="dropdown-link" onClick={() => setMobileDrawerOpen(false)}>Create Account</Link>
+              <Link href={loginHref} className="dropdown-link" onClick={() => setMobileDrawerOpen(false)} style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>Sign In</Link>
+              <Link href={registerHref} className="dropdown-link" onClick={() => setMobileDrawerOpen(false)}>Create Account</Link>
             </>
           )}
         </div>

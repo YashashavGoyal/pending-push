@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/Components/ThemeProvider';
 import { AuthProvider } from '@/lib/auth-context';
+import { ToastProvider } from '@/Components/ToastProvider';
 import Navbar from '@/Components/Navbar';
 import Footer from '@/Components/Footer';
 
@@ -28,9 +29,11 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           <AuthProvider>
-            <Navbar />
-            {children}
-            <Footer />
+            <ToastProvider>
+              <Navbar />
+              {children}
+              <Footer />
+            </ToastProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

@@ -2,16 +2,28 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { useIsClient } from '@/lib/storage-store';
 import { fetchComments, addComment, deleteComment, CommentItem } from '@/lib/api';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
+import { useToast } from './ToastProvider';
 
 interface StoryCommentsProps {
   postId: string;
   variant?: 'page' | 'embedded';
+  returnAnchor?: string;
 }
 
-export default function StoryComments({ postId, variant = 'page' }: StoryCommentsProps) {
+export default function StoryComments({ postId, variant = 'page', returnAnchor = '#discussion' }: StoryCommentsProps) {
   const { user, token, isAuthenticated } = useAuth();
+  const pathname = usePathname();
+  const mounted = useIsClient();
+  const { toast } = useToast();
+  const loginHref = buildAuthHref(
+    '/login',
+    mounted ? getCurrentRelativeUrl(returnAnchor) : pathname
+  );
 
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [loadedPostId, setLoadedPostId] = useState<string | null>(null);
@@ -48,8 +60,11 @@ export default function StoryComments({ postId, variant = 'page' }: StoryComment
     if (res.success && res.comment) {
       setComments(prev => [res.comment!, ...prev]);
       setNewContent('');
+      toast.success('Comment posted.');
     } else {
-      setErrorMsg(res.message || 'Unable to post comment. Please try again.');
+      const msg = res.message || 'Unable to post comment. Please try again.';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
     setSubmitting(false);
   };
@@ -74,8 +89,11 @@ export default function StoryComments({ postId, variant = 'page' }: StoryComment
       );
       setReplyContent('');
       setReplyingToId(null);
+      toast.success('Reply posted.');
     } else {
-      setErrorMsg(res.message || 'Unable to post reply.');
+      const msg = res.message || 'Unable to post reply.';
+      setErrorMsg(msg);
+      toast.error(msg);
     }
     setSubmitting(false);
   };
@@ -113,6 +131,7 @@ export default function StoryComments({ postId, variant = 'page' }: StoryComment
 
   return (
     <section
+      id={isEmbedded ? undefined : 'discussion'}
       style={
         isEmbedded
           ? {
@@ -122,6 +141,7 @@ export default function StoryComments({ postId, variant = 'page' }: StoryComment
             }
           : {
               marginTop: 'var(--space-8)',
+              scrollMarginTop: '90px',
             }
       }
     >
@@ -173,7 +193,7 @@ export default function StoryComments({ postId, variant = 'page' }: StoryComment
             <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
               Sign in to join the engineering discussion and leave feedback.
             </span>
-            <Link href="/login" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
+            <Link href={loginHref} className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
               Sign in to comment &rarr;
             </Link>
           </div>

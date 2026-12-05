@@ -2,8 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { toggleFollow, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useIsClient } from '@/lib/storage-store';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
+import { useToast } from './ToastProvider';
 
 interface FollowButtonProps {
   authorId: string;
@@ -17,6 +21,10 @@ export default function FollowButton({
   onFollowersChange,
 }: FollowButtonProps) {
   const { token, user, isAuthenticated } = useAuth();
+  const pathname = usePathname();
+  const mounted = useIsClient();
+  const { toast } = useToast();
+  const loginHref = buildAuthHref('/login', mounted ? getCurrentRelativeUrl() : pathname);
   const hydrationKey = `${user?.id || 'guest'}:${authorId}`;
   const [followState, setFollowState] = useState<{ key: string; following: boolean }>({
     key: hydrationKey,
@@ -41,6 +49,13 @@ export default function FollowButton({
   const handleToggle = async () => {
     if (!isAuthenticated) {
       setAuthNotice(true);
+      toast.warning('Sign in to follow authors and personalize your feed.', {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl()),
+        },
+      });
       return;
     }
     setAuthNotice(false);
@@ -61,6 +76,7 @@ export default function FollowButton({
       if (initialFollowers !== undefined && onFollowersChange) {
         onFollowersChange(initialFollowers);
       }
+      toast.error(res.message || 'Unable to update follow status.');
     }
   };
 
@@ -90,7 +106,7 @@ export default function FollowButton({
         {isFollowing ? (isHovering ? 'Unfollow' : 'Following ✓') : '+ Follow'}
       </button>
       {authNotice && !isAuthenticated && (
-        <Link href="/login" style={{ fontSize: '0.775rem', color: 'var(--brand-terracotta)', fontWeight: 600 }}>
+        <Link href={loginHref} style={{ fontSize: '0.775rem', color: 'var(--brand-terracotta)', fontWeight: 600 }}>
           Sign in to follow
         </Link>
       )}

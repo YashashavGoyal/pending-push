@@ -7,11 +7,14 @@ import { fetchConfessions, clapPost, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import MarkdownRenderer from '@/Components/MarkdownRenderer';
 import StoryComments from '@/Components/StoryComments';
+import { useToast } from '@/Components/ToastProvider';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
 type ConfessionFilter = 'all' | 'incidents' | 'imposter' | 'career' | 'latenight';
 
 export default function ConfessionsPage() {
   const { user, token, isAuthenticated } = useAuth();
+  const { toast } = useToast();
   const [confessions, setConfessions] = useState<Confession[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<ConfessionFilter>('all');
@@ -20,7 +23,6 @@ export default function ConfessionsPage() {
     ids: Record<string, boolean>;
   }>({ ownerKey: '', ids: {} });
   const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
-  const [actionError, setActionError] = useState('');
 
   const ownerKey = user?.id || 'guest';
   const relatedIds = relatedState.ownerKey === ownerKey ? relatedState.ids : {};
@@ -60,9 +62,14 @@ export default function ConfessionsPage() {
   }, [isAuthenticated, token, confessions, ownerKey]);
 
   const handleRelate = async (id: string) => {
-    setActionError('');
     if (!isAuthenticated) {
-      setActionError('Please sign in to send empathy claps to confessions.');
+      toast.warning('Sign in to send empathy relates and keep your reaction saved.', {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl(`#confession-${id}`)),
+        },
+      });
       return;
     }
     const wasRelated = Boolean(relatedIds[id]);
@@ -103,7 +110,7 @@ export default function ConfessionsPage() {
         }
         return { ownerKey, ids: nextIds };
       });
-      setActionError(res.message || 'Unable to record your reaction. Please try again.');
+      toast.error(res.message || 'Unable to record your reaction. Please try again.');
     } else {
       const serverRelated = typeof res.userClaps === 'number' ? res.userClaps >= 1 : nextRelated;
       setRelatedState(prev => {
@@ -258,32 +265,6 @@ export default function ConfessionsPage() {
               ))}
             </div>
 
-            {actionError && (
-              <div
-                role="alert"
-                style={{
-                  marginBottom: 'var(--space-4)',
-                  padding: 'var(--space-3) var(--space-4)',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'rgba(225, 29, 72, 0.1)',
-                  border: '1px solid rgba(225, 29, 72, 0.25)',
-                  color: 'var(--accent-rose)',
-                  fontSize: '0.85rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 'var(--space-3)'
-                }}
-              >
-                <span>{actionError}</span>
-                {!isAuthenticated && (
-                  <Link href="/login" className="btn btn-secondary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
-                    Sign in
-                  </Link>
-                )}
-              </div>
-            )}
-
             {/* Confessions Stream */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               {loading ? (
@@ -314,12 +295,14 @@ export default function ConfessionsPage() {
                   return (
                     <article
                       key={confession.id}
+                      id={`confession-${confession.id}`}
                       className="card"
                       style={{
                         borderRadius: 'var(--radius-xl)',
                         padding: 'var(--space-6)',
                         border: '1px solid var(--border-card)',
-                        transition: 'all var(--transition-normal)'
+                        transition: 'all var(--transition-normal)',
+                        scrollMarginTop: '90px'
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-3)', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -412,7 +395,11 @@ export default function ConfessionsPage() {
                       </div>
 
                       {expandedComments[confession.id] && (
-                        <StoryComments postId={confession.id} variant="embedded" />
+                        <StoryComments
+                          postId={confession.id}
+                          variant="embedded"
+                          returnAnchor={`#confession-${confession.id}`}
+                        />
                       )}
                     </article>
                   );

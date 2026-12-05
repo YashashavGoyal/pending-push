@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 import {
   fetchBookmarks,
   toggleBookmark,
@@ -49,7 +50,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      router.push('/login');
+      router.replace(buildAuthHref('/login', getCurrentRelativeUrl()));
     }
   }, [isLoading, isAuthenticated, router]);
 

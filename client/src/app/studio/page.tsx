@@ -7,6 +7,8 @@ import { useTheme } from '@/Components/ThemeProvider';
 import MarkdownRenderer from '@/Components/MarkdownRenderer';
 import { slugifyHeading } from '@/lib/markdown-utils';
 import { useAuth } from '@/lib/auth-context';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
+import { useToast } from '@/Components/ToastProvider';
 import {
   createPost,
   updatePost,
@@ -168,12 +170,13 @@ function StudioContent() {
   const initialSpace = parseSpaceParam(searchParams.get('space'));
   const { theme, toggleTheme } = useTheme();
   const { user, token, isAuthenticated, isLoading } = useAuth();
+  const { toast } = useToast();
 
   const [selectedSpace, setSelectedSpace] = useState<StudioSpace>(initialSpace);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated && selectedSpace !== 'confessions') {
-      router.push('/login');
+      router.replace(buildAuthHref('/login', getCurrentRelativeUrl()));
     }
   }, [isLoading, isAuthenticated, selectedSpace, router]);
   const [title, setTitle] = useState(() => SPACE_TEMPLATES[initialSpace].title);
@@ -730,15 +733,27 @@ function StudioContent() {
 
   const handlePush = async () => {
     if (title.trim().length < 3) {
-      setPublishError('Title must be at least 3 characters.');
+      const msg = 'Title must be at least 3 characters.';
+      setPublishError(msg);
+      toast.error(msg);
       return;
     }
     if (source.trim().length < 10) {
-      setPublishError('Content must be at least 10 characters.');
+      const msg = 'Content must be at least 10 characters.';
+      setPublishError(msg);
+      toast.error(msg);
       return;
     }
     if (!isAuthenticated && selectedSpace !== 'confessions') {
-      setPublishError('Please sign in to publish outside the anonymous Confessions space.');
+      const msg = 'Please sign in to publish outside the anonymous Confessions space.';
+      setPublishError(msg);
+      toast.warning(msg, {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl()),
+        },
+      });
       return;
     }
 
@@ -771,13 +786,17 @@ function StudioContent() {
     setIsPublishing(false);
 
     if (!res.success || !res.post) {
-      setPublishError(res.message || 'Publish failed. Please check your content and session.');
+      const msg = res.message || 'Publish failed. Please check your content and session.';
+      setPublishError(msg);
+      toast.error(msg);
       return;
     }
 
     const targetSlug = res.post.slug || slugifyHeading(title) || 'untitled';
     setIsPushed(true);
-    setPublishNotification(`✓ Push committed to ${selectedSpace.toUpperCase()}! Redirecting...`);
+    const committedMsg = `Push committed to ${selectedSpace.toUpperCase()}! Redirecting...`;
+    setPublishNotification(`✓ ${committedMsg}`);
+    toast.success(committedMsg);
 
     if (pushTimeoutRef.current) clearTimeout(pushTimeoutRef.current);
     pushTimeoutRef.current = setTimeout(() => {
@@ -970,7 +989,7 @@ function StudioContent() {
             </button>
           ) : (
             <Link
-              href="/login"
+              href={buildAuthHref('/login', `/studio?space=${selectedSpace}`)}
               className="btn btn-secondary btn-sm"
               style={{
                 borderRadius: 'var(--radius-full)',

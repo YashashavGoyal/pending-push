@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePost, normalizeTutorial, normalizeConfession, normalizeComment } from '../lib/api.ts';
 import { parseMarkdownBlocks, isSafeHref } from '../lib/markdown-utils.ts';
+import { getSafeRedirectPath, buildAuthHref } from '../lib/redirect-utils.ts';
 
 // ----------------------------------------------------
 // 1. DATA NORMALIZATION (DB -> CLIENT)
@@ -470,4 +471,30 @@ test('Normalizers: normalizeConfession extracts markdown object body and normali
   assert.equal(tut.totalSteps, 2);
   assert.equal(tut.level, 'Beginner');
   assert.equal(tut.status, 'saved');
+});
+
+test('Redirect Utils: validates internal targets, blocks open redirects and auth loops', () => {
+  assert.equal(getSafeRedirectPath('/confessions#confession-42'), '/confessions#confession-42');
+  assert.equal(getSafeRedirectPath('/studio?space=confessions'), '/studio?space=confessions');
+  assert.equal(getSafeRedirectPath('/'), '/');
+
+  // Open redirects & malformed inputs fall back safely
+  assert.equal(getSafeRedirectPath('https://evil.com/phish'), '/dashboard');
+  assert.equal(getSafeRedirectPath('//evil.com'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/\\evil.com'), '/dashboard');
+  assert.equal(getSafeRedirectPath(null), '/dashboard');
+
+  // Auth pages cannot loop back onto themselves
+  assert.equal(getSafeRedirectPath('/login'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/register?next=/foo'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/admin/login'), '/dashboard');
+
+  // Auth href preservation
+  assert.equal(
+    buildAuthHref('/login', '/articles/my-story#discussion'),
+    '/login?next=%2Farticles%2Fmy-story%23discussion'
+  );
+  assert.equal(buildAuthHref('/register', '/confessions'), '/register?next=%2Fconfessions');
+  assert.equal(buildAuthHref('/login', 'https://evil.com'), '/login');
+  assert.equal(buildAuthHref('/login', '/login'), '/login');
 });
