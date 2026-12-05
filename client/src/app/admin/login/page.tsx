@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { loginUser } from '@/lib/api';
+import PasswordInput from '@/Components/PasswordInput';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -189,16 +190,14 @@ export default function AdminLoginPage() {
               <label htmlFor="password" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
                 Master Access Key / Password
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 required
+                autoComplete="current-password"
                 value={formData.password}
                 onChange={handleChange}
                 placeholder="Enter admin password..."
-                className="form-input"
-                style={{ borderRadius: 'var(--radius-md)' }}
               />
             </div>
 

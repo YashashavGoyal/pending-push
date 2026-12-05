@@ -39,6 +39,7 @@ import { InteractionController } from './controllers/interaction.controller.js';
 import { AnalyticsController } from './controllers/analytics.controller.js';
 import { TagController } from './controllers/tag.controller.js';
 import { RealtimeService } from './services/realtime.service.js';
+import { EmailService, IEmailService } from './services/email.service.js';
 import { RealtimeController } from './controllers/realtime.controller.js';
 import { registerObservabilityRoutes, ObservabilityChecks } from './routes/observability.routes.js';
 
@@ -51,6 +52,7 @@ export interface AppDependencies {
   analyticsRepository?: IAnalyticsRepository;
   tagRepository?: ITagRepository;
   realtimeService?: RealtimeService;
+  emailService?: IEmailService;
   observabilityChecks?: ObservabilityChecks;
 }
 
@@ -159,7 +161,8 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
 
   fastify.decorate('userRepository', userRepository);
 
-  const authService = new AuthService(userRepository, sessionRepository);
+  const emailService = dependencies?.emailService || new EmailService();
+  const authService = new AuthService(userRepository, sessionRepository, emailService);
   const postService = new PostService(postRepository);
   const contactService = new ContactService(contactRepository);
   const adminService = new AdminService(

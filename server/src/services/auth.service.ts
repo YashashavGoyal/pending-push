@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { IUserRepository } from '../repositories/interfaces/user.repository.interface.js';
 import { ISessionRepository } from '../repositories/interfaces/session.repository.interface.js';
+import { IEmailService } from './email.service.js';
 import { RegisterInput, LoginInput, AdminLoginInput } from '../validators/auth.validator.js';
 import { BadRequestError, NotFoundError, UnauthorizedError } from '../errors/app-error.js';
 import { config } from '../config/env.js';
@@ -29,10 +30,12 @@ export interface RefreshResponse {
 
 export class AuthService {
   private readonly REFRESH_TOKEN_DAYS = 30;
+  private readonly RESET_TOKEN_MINUTES = 15;
 
   constructor(
     private readonly userRepository: IUserRepository,
-    private readonly sessionRepository: ISessionRepository
+    private readonly sessionRepository: ISessionRepository,
+    private readonly emailService?: IEmailService
   ) {}
 
   public async register(data: RegisterInput, clientInfo: ClientDeviceInfo): Promise<AuthResponse> {
@@ -240,6 +243,70 @@ export class AuthService {
 
   public async purgeExpiredSessions(olderThanDays = 30): Promise<number> {
     return this.sessionRepository.deleteExpiredSessions(olderThanDays);
+  }
+
+  public async requestPasswordReset(email: string): Promise<void> {
+    const user = await this.userRepository.findByEmail(email);
+    if (!user) {
+      // Do not reveal account existence to unauthenticated callers
+      return;
+    }
+
+    const rawToken = this.generateRandomToken();
+    const tokenHash = this.hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + this.RESET_TOKEN_MINUTES * 60 * 1000);
+
+    await this.userRepository.createPasswordResetToken(user.id, tokenHash, expiresAt);
+
+    const resetUrl = `${config.clientUrl.replace(/\/+$/, '')}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    if (this.emailService) {
+      await this.emailService
+        .sendPasswordResetEmail({
+          to: user.email,
+          username: user.username,
+          resetUrl,
+          expiresInMinutes: this.RESET_TOKEN_MINUTES,
+        })
+        .catch((err) => {
+          console.error('Failed to dispatch password reset email:', err);
+        });
+    }
+  }
+
+  public async resetPassword(
+    rawToken: string,
+    newPassword: string,
+    clientInfo?: ClientDeviceInfo
+  ): Promise<void> {
+    const tokenHash = this.hashToken(rawToken);
+    const record = await this.userRepository.findValidPasswordResetToken(tokenHash);
+    if (!record) {
+      throw new BadRequestError('Reset link is invalid or has expired');
+    }
+
+    const user = await this.userRepository.findById(record.userId);
+    if (!user) {
+      throw new NotFoundError('User not found');
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(newPassword, salt);
+
+    await this.userRepository.updatePassword(user.id, passwordHash);
+    await this.userRepository.markPasswordResetTokenUsed(record.id);
+    await this.sessionRepository.revokeAllForUser(user.id);
+
+    if (this.emailService) {
+      await this.emailService
+        .sendSecurityAlertEmail({
+          to: user.email,
+          username: user.username,
+          event: 'Your password was successfully reset and all previous sessions were signed out.',
+          deviceName: clientInfo?.deviceName,
+          ipAddress: clientInfo?.ipAddress,
+        })
+        .catch(() => {});
+    }
   }
 
   private async createSession(

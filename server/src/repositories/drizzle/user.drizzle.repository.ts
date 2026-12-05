@@ -1,7 +1,12 @@
-import { eq, desc, isNull, and, sql } from 'drizzle-orm';
+import { eq, desc, isNull, and, gt, sql } from 'drizzle-orm';
 import { db } from '../../db/index.js';
-import { users } from '../../db/schema/index.js';
-import { IUserRepository, CreateUserData, UpdateUserData } from '../interfaces/user.repository.interface.js';
+import { users, passwordResetTokens } from '../../db/schema/index.js';
+import {
+  IUserRepository,
+  CreateUserData,
+  UpdateUserData,
+  PasswordResetTokenRecord,
+} from '../interfaces/user.repository.interface.js';
 import { BadRequestError } from '../../errors/app-error.js';
 import { User, UserConfig, DEFAULT_USER_CONFIG, PaginatedQuery, PaginatedResult } from '../../types/index.js';
 
@@ -113,6 +118,67 @@ export class UserDrizzleRepository implements IUserRepository {
       .returning();
 
     return updated ? this.mapToDomain(updated) : null;
+  }
+
+  public async updatePassword(id: string, passwordHash: string): Promise<boolean> {
+    const [updated] = await db
+      .update(users)
+      .set({ passwordHash, updatedAt: new Date() })
+      .where(and(eq(users.id, id), isNull(users.deletedAt)))
+      .returning({ id: users.id });
+
+    return !!updated;
+  }
+
+  public async createPasswordResetToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date
+  ): Promise<PasswordResetTokenRecord> {
+    const [created] = await db
+      .insert(passwordResetTokens)
+      .values({ userId, tokenHash, expiresAt })
+      .returning();
+
+    return {
+      id: created.id,
+      userId: created.userId,
+      tokenHash: created.tokenHash,
+      expiresAt: created.expiresAt,
+      usedAt: created.usedAt ?? null,
+      createdAt: created.createdAt,
+    };
+  }
+
+  public async findValidPasswordResetToken(tokenHash: string): Promise<PasswordResetTokenRecord | null> {
+    const [row] = await db
+      .select()
+      .from(passwordResetTokens)
+      .where(
+        and(
+          eq(passwordResetTokens.tokenHash, tokenHash),
+          isNull(passwordResetTokens.usedAt),
+          gt(passwordResetTokens.expiresAt, new Date())
+        )
+      )
+      .limit(1);
+
+    if (!row) return null;
+    return {
+      id: row.id,
+      userId: row.userId,
+      tokenHash: row.tokenHash,
+      expiresAt: row.expiresAt,
+      usedAt: row.usedAt ?? null,
+      createdAt: row.createdAt,
+    };
+  }
+
+  public async markPasswordResetTokenUsed(tokenId: string): Promise<void> {
+    await db
+      .update(passwordResetTokens)
+      .set({ usedAt: new Date() })
+      .where(eq(passwordResetTokens.id, tokenId));
   }
 
   public async deleteById(id: string): Promise<boolean> {

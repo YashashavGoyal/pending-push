@@ -20,8 +20,8 @@ export default function Navbar() {
   const loginHref = buildAuthHref('/login', currentUrl);
   const registerHref = buildAuthHref('/register', currentUrl);
 
-  // 1. Completely hide navbar on focused auth and studio pages (/login, /register, /studio, /admin/login)
-  if (pathname === '/login' || pathname === '/register' || pathname === '/studio' || pathname === '/admin/login') {
+  // 1. Completely hide navbar on focused auth and studio pages
+  if (pathname === '/login' || pathname === '/register' || pathname === '/reset-password' || pathname === '/studio' || pathname === '/admin/login') {
     return null;
   }
 

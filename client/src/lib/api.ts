@@ -505,6 +505,45 @@ export async function logoutSession(): Promise<boolean> {
   }
 }
 
+export async function requestPasswordReset(
+  email: string
+): Promise<{ success: boolean; message: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      success: res.ok,
+      message: data.message || (res.ok ? 'Reset instructions sent.' : 'Unable to request password reset.'),
+    };
+  } catch {
+    return { success: false, message: 'Network error while requesting password reset.' };
+  }
+}
+
+export async function resetPassword(
+  token: string,
+  password: string
+): Promise<{ success: boolean; message: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      success: res.ok,
+      message: data.message || (res.ok ? 'Password reset successful.' : 'Reset token is invalid or expired.'),
+    };
+  } catch {
+    return { success: false, message: 'Network error while resetting password.' };
+  }
+}
+
 // ----------------- INTERACTIONS: CLAPS & BOOKMARKS -----------------
 
 export async function clapPost(

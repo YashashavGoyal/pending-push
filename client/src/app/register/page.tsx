@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { registerUser } from '@/lib/api';
 import { buildAuthHref, describeRedirectTarget, getSafeRedirectPath } from '@/lib/redirect-utils';
+import PasswordInput from '@/Components/PasswordInput';
 
 function RegisterContent() {
   const router = useRouter();
@@ -330,16 +331,14 @@ function RegisterContent() {
               <label htmlFor="password" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
                 Password <span style={{ color: 'var(--brand-terracotta)' }}>*</span>
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 required
+                autoComplete="new-password"
                 value={formData.password}
                 onChange={handleChange}
                 placeholder="Min. 8 characters"
-                className="form-input"
-                style={{ borderRadius: 'var(--radius-md)' }}
               />
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
                 Must be at least 8 characters. We recommend a passphrase.

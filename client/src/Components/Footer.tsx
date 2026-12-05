@@ -8,7 +8,7 @@ export default function Footer() {
   const pathname = usePathname();
 
   // Hide footer completely on focused authentication and studio pages
-  if (pathname === '/login' || pathname === '/register' || pathname === '/studio' || pathname === '/admin/login') {
+  if (pathname === '/login' || pathname === '/register' || pathname === '/reset-password' || pathname === '/studio' || pathname === '/admin/login') {
     return null;
   }
 

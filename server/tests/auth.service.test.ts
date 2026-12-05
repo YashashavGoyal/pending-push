@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { AuthService } from '../src/services/auth.service.js';
+import { EmailService } from '../src/services/email.service.js';
 import { MockUserRepository } from './mocks/mock-user.repository.js';
 import { MockSessionRepository } from './mocks/mock-session.repository.js';
 import { ClientDeviceInfo } from '../src/types/index.js';
@@ -7,6 +8,7 @@ import { BadRequestError, UnauthorizedError } from '../src/errors/app-error.js';
 
 describe('AuthService & Session Management', () => {
   let authService: AuthService;
+  let emailService: EmailService;
   let mockUserRepo: MockUserRepository;
   let mockSessionRepo: MockSessionRepository;
 
@@ -24,7 +26,8 @@ describe('AuthService & Session Management', () => {
   beforeEach(() => {
     mockUserRepo = new MockUserRepository();
     mockSessionRepo = new MockSessionRepository();
-    authService = new AuthService(mockUserRepo, mockSessionRepo);
+    emailService = new EmailService();
+    authService = new AuthService(mockUserRepo, mockSessionRepo, emailService);
   });
 
   describe('Registration & Initial Session', () => {
@@ -309,6 +312,54 @@ describe('AuthService & Session Management', () => {
       await expect(
         authService.refresh(rotated.refreshToken, mockClientInfo)
       ).rejects.toThrow(UnauthorizedError);
+    });
+  });
+
+  describe('EmailService & Password Reset Flow', () => {
+    it('should email a reset link, update password, revoke sessions, and reject token reuse', async () => {
+      const reg = await authService.register(
+        {
+          username: 'resetter',
+          email: 'resetter@example.com',
+          password: 'oldpassword123',
+        },
+        mockClientInfo
+      );
+
+      await authService.requestPasswordReset('resetter@example.com');
+      expect(emailService.outbox).toHaveLength(1);
+      expect(emailService.outbox[0].category).toBe('security');
+
+      const urlMatch = emailService.outbox[0].text.match(/token=([^\s]+)/);
+      expect(urlMatch).toBeTruthy();
+      const rawToken = decodeURIComponent(urlMatch![1]);
+
+      await authService.resetPassword(rawToken, 'newpassword456', mockClientInfo);
+
+      // All sessions revoked + security alert email sent
+      expect(await mockSessionRepo.findByUserId(reg.userId)).toHaveLength(0);
+      expect(emailService.outbox).toHaveLength(2);
+
+      // Token cannot be reused
+      await expect(authService.resetPassword(rawToken, 'anotherpass789')).rejects.toThrow(
+        BadRequestError
+      );
+
+      // Old password fails, new password works
+      await expect(
+        authService.login({ email: 'resetter@example.com', password: 'oldpassword123' }, mockClientInfo)
+      ).rejects.toThrow(BadRequestError);
+
+      const relogin = await authService.login(
+        { email: 'resetter@example.com', password: 'newpassword456' },
+        mockClientInfo
+      );
+      expect(relogin.userId).toBe(reg.userId);
+    });
+
+    it('should silently succeed on unknown email without sending an email', async () => {
+      await authService.requestPasswordReset('nobody@example.com');
+      expect(emailService.outbox).toHaveLength(0);
     });
   });
 });

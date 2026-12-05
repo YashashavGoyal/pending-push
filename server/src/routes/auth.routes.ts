@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { AuthController } from '../controllers/auth.controller.js';
 import { authPreHandler } from '../middleware/auth.middleware.js';
 import { validateBody, validateParams } from '../middleware/validate.middleware.js';
-import { registerSchema, loginSchema } from '../validators/auth.validator.js';
+import { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } from '../validators/auth.validator.js';
 import { uuidIdParamSchema } from '../validators/post.validator.js';
 
 export const registerAuthRoutes = (fastify: FastifyInstance, authController: AuthController): void => {
@@ -62,6 +62,42 @@ export const registerAuthRoutes = (fastify: FastifyInstance, authController: Aut
       },
     },
     authController.logout
+  );
+
+  fastify.post(
+    '/forgot-password',
+    {
+      config: {
+        rateLimit: {
+          max: 3,
+          timeWindow: '5 minutes',
+        },
+      },
+      preHandler: validateBody(forgotPasswordSchema),
+      schema: {
+        description: 'Send a password reset link if an account exists for the given email',
+        tags: ['Authentication'],
+      },
+    },
+    authController.forgotPassword
+  );
+
+  fastify.post(
+    '/reset-password',
+    {
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: '5 minutes',
+        },
+      },
+      preHandler: validateBody(resetPasswordSchema),
+      schema: {
+        description: 'Reset password using a one-time reset token',
+        tags: ['Authentication'],
+      },
+    },
+    authController.resetPassword
   );
 
   fastify.get(

@@ -30,4 +30,16 @@ export const config = {
     appId: process.env.OMNISOCKET_APP_ID || '',
     apiKey: process.env.OMNISOCKET_API_KEY || '',
   },
+  email: {
+    provider: (process.env.EMAIL_PROVIDER?.trim().toLowerCase() ||
+      (process.env.RESEND_API_KEY?.trim()
+        ? 'resend'
+        : process.env.EMAIL_WEBHOOK_URL?.trim()
+        ? 'webhook'
+        : 'dev')) as 'resend' | 'webhook' | 'dev',
+    from: process.env.EMAIL_FROM?.trim() || 'Pending Push <no-reply@pendingpush.dev>',
+    resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
+    webhookUrl: process.env.EMAIL_WEBHOOK_URL?.trim() || '',
+    webhookSecret: process.env.EMAIL_WEBHOOK_SECRET?.trim() || '',
+  },
 };

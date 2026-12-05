@@ -1,7 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { AuthService } from '../services/auth.service.js';
 import { UnauthorizedError } from '../errors/app-error.js';
-import { RegisterInput, LoginInput } from '../validators/auth.validator.js';
+import { RegisterInput, LoginInput, ForgotPasswordInput, ResetPasswordInput } from '../validators/auth.validator.js';
 import { parseClientDeviceInfo } from '../utils/device-parser.js';
 import { config } from '../config/env.js';
 
@@ -130,6 +130,28 @@ export class AuthController {
     reply.status(200).send({
       success: true,
       message: `Revoked ${count} other active session(s)`,
+    });
+  };
+
+  public forgotPassword = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const body = request.body as ForgotPasswordInput;
+    await this.authService.requestPasswordReset(body.email);
+
+    reply.status(200).send({
+      success: true,
+      message: 'If an account matches that email, a password reset link has been sent.',
+    });
+  };
+
+  public resetPassword = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const body = request.body as ResetPasswordInput;
+    const clientInfo = parseClientDeviceInfo(request);
+    await this.authService.resetPassword(body.token, body.password, clientInfo);
+    this.clearRefreshCookie(reply);
+
+    reply.status(200).send({
+      success: true,
+      message: 'Password reset successful. Please sign in with your new password.',
     });
   };
 

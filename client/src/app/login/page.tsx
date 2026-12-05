@@ -4,8 +4,10 @@ import { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { loginUser } from '@/lib/api';
+import { loginUser, requestPasswordReset } from '@/lib/api';
 import { buildAuthHref, describeRedirectTarget, getSafeRedirectPath } from '@/lib/redirect-utils';
+import PasswordInput from '@/Components/PasswordInput';
+import { useToast } from '@/Components/ToastProvider';
 
 function LoginContent() {
   const router = useRouter();
@@ -16,9 +18,13 @@ function LoginContent() {
   const targetLabel = describeRedirectTarget(redirectTarget);
   const registerHref = buildAuthHref('/register', rawNext);
   const { login, isAuthenticated, isLoading } = useAuth();
+  const { toast } = useToast();
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasSubmittedRef = useRef(false);
   const [showForgotHint, setShowForgotHint] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -227,7 +233,11 @@ function LoginContent() {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setShowForgotHint(prev => !prev)}
+                  onClick={() => {
+                    setShowForgotHint(prev => !prev);
+                    setForgotEmail(prev => prev || formData.email);
+                    setForgotMessage(null);
+                  }}
                   style={{
                     fontSize: '0.775rem',
                     color: 'var(--brand-terracotta)',
@@ -242,20 +252,65 @@ function LoginContent() {
                 </button>
               </div>
               {showForgotHint && (
-                <div style={{ fontSize: '0.775rem', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-subtle)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-sm)', marginBottom: '0.5rem' }}>
-                  Self-service email reset is currently managed by workspace administrators. Contact your platform admin for credential recovery.
+                <div
+                  style={{
+                    fontSize: '0.8rem',
+                    color: 'var(--text-secondary)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    padding: '0.75rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    marginBottom: '0.65rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <div>Enter your account email to receive a 15-minute password reset link:</div>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      type="email"
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="form-input"
+                      style={{ flex: 1, padding: '0.35rem 0.65rem', fontSize: '0.825rem' }}
+                    />
+                    <button
+                      type="button"
+                      disabled={forgotLoading || !forgotEmail.includes('@')}
+                      onClick={async () => {
+                        setForgotLoading(true);
+                        const res = await requestPasswordReset(forgotEmail);
+                        setForgotLoading(false);
+                        setForgotMessage(res.message);
+                        if (res.success) {
+                          toast.info(res.message, { title: 'Password reset requested' });
+                        } else {
+                          toast.error(res.message);
+                        }
+                      }}
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 'var(--radius-md)', whiteSpace: 'nowrap' }}
+                    >
+                      {forgotLoading ? 'Sending...' : 'Send Link'}
+                    </button>
+                  </div>
+                  {forgotMessage && (
+                    <div style={{ fontSize: '0.775rem', color: 'var(--status-emerald)', fontWeight: 600 }}>
+                      {forgotMessage}
+                    </div>
+                  )}
                 </div>
               )}
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 required
+                autoComplete="current-password"
                 value={formData.password}
                 onChange={handleChange}
                 placeholder="Enter password..."
-                className="form-input"
-                style={{ borderRadius: 'var(--radius-md)' }}
               />
             </div>
 

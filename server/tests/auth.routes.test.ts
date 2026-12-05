@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { createApp } from '../src/app.js';
+import { EmailService } from '../src/services/email.service.js';
 import { MockUserRepository } from './mocks/mock-user.repository.js';
 import { MockSessionRepository } from './mocks/mock-session.repository.js';
 import { MockPostRepository } from './mocks/mock-post.repository.js';
@@ -8,18 +9,21 @@ import { MockContactRepository } from './mocks/mock-contact.repository.js';
 
 describe('Auth & Session HTTP Endpoints', () => {
   let app: FastifyInstance;
+  let emailService: EmailService;
   let mockUserRepo: MockUserRepository;
   let mockSessionRepo: MockSessionRepository;
 
   beforeEach(async () => {
     mockUserRepo = new MockUserRepository();
     mockSessionRepo = new MockSessionRepository();
+    emailService = new EmailService();
 
     app = await createApp({
       userRepository: mockUserRepo,
       sessionRepository: mockSessionRepo,
       postRepository: new MockPostRepository(),
       contactRepository: new MockContactRepository(),
+      emailService,
     });
 
     await app.ready();
@@ -241,6 +245,45 @@ describe('Auth & Session HTTP Endpoints', () => {
       });
 
       expect(adminPostsRes.statusCode).toBe(403);
+    });
+  });
+
+  describe('POST /api/v1/auth/forgot-password & /reset-password', () => {
+    it('should complete password reset over HTTP and allow login with new credentials', async () => {
+      await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: {
+          username: 'pwduser',
+          email: 'pwd@example.com',
+          password: 'password123',
+        },
+      });
+
+      const forgotRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/forgot-password',
+        payload: { email: 'pwd@example.com' },
+      });
+      expect(forgotRes.statusCode).toBe(200);
+      expect(emailService.outbox).toHaveLength(1);
+
+      const match = emailService.outbox[0].text.match(/token=([^\s]+)/);
+      const token = decodeURIComponent(match![1]);
+
+      const resetRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/reset-password',
+        payload: { token, password: 'newpassword789' },
+      });
+      expect(resetRes.statusCode).toBe(200);
+
+      const loginNewRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { email: 'pwd@example.com', password: 'newpassword789' },
+      });
+      expect(loginNewRes.statusCode).toBe(200);
     });
   });
 });
