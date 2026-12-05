@@ -1,7 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { InteractionService } from '../services/interaction.service.js';
 import { UnauthorizedError } from '../errors/app-error.js';
-import { ClapInput, CreateCommentInput } from '../validators/interaction.validator.js';
+import { ClapInput, CreateCommentInput, InteractionStatusQuery } from '../validators/interaction.validator.js';
 
 export class InteractionController {
   constructor(private readonly interactionService: InteractionService) {}
@@ -32,6 +32,23 @@ export class InteractionController {
     reply.status(200).send({
       success: true,
       userClaps: count,
+    });
+  };
+
+  public getInteractionsStatus = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const userId = request.userId;
+    if (!userId) throw new UnauthorizedError('Unauthorized');
+
+    const query = (request.query as InteractionStatusQuery) || { postIds: [] };
+    const status = await this.interactionService.getUserInteractionsStatus(
+      userId,
+      query.postIds || [],
+      query.authorId
+    );
+
+    reply.status(200).send({
+      success: true,
+      ...status,
     });
   };
 

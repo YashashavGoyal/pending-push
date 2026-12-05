@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { PostController } from '../controllers/post.controller.js';
-import { authPreHandler } from '../middleware/auth.middleware.js';
+import { authPreHandler, optionalAuthPreHandler } from '../middleware/auth.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import {
   createPostSchema,
@@ -28,9 +28,9 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/new',
     {
-      preHandler: [authPreHandler, validateBody(createPostSchema)],
+      preHandler: [optionalAuthPreHandler, validateBody(createPostSchema)],
       schema: {
-        description: 'Create a new blog post or draft',
+        description: 'Create a new blog post, draft, or anonymous confession',
         tags: ['Posts', 'Author Studio'],
       },
     },
@@ -40,9 +40,9 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/',
     {
-      preHandler: [authPreHandler, validateBody(createPostSchema)],
+      preHandler: [optionalAuthPreHandler, validateBody(createPostSchema)],
       schema: {
-        description: 'Create a new blog post or draft (RESTful)',
+        description: 'Create a new blog post, draft, or anonymous confession (RESTful)',
         tags: ['Posts', 'Author Studio'],
       },
     },

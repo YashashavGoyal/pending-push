@@ -29,7 +29,9 @@ export class InteractionService {
       throw new NotFoundError('Post not found');
     }
 
-    const result = await this.interactionRepository.clap(postId, userId, increment);
+    const isConfession = post.format === 'confession';
+    const maxClaps = isConfession ? 1 : 50;
+    const result = await this.interactionRepository.clap(postId, userId, increment, maxClaps, isConfession);
 
     if (this.realtimeService) {
       this.realtimeService
@@ -48,6 +50,24 @@ export class InteractionService {
 
   public async getUserClaps(postId: string, userId: string): Promise<number> {
     return this.interactionRepository.getUserClaps(postId, userId);
+  }
+
+  public async getUserInteractionsStatus(
+    userId: string,
+    postIds: string[],
+    authorIdentifier?: string
+  ) {
+    let resolvedAuthorId: string | undefined;
+    if (authorIdentifier) {
+      try {
+        const targetUser = await this.resolveUser(authorIdentifier);
+        resolvedAuthorId = targetUser.id;
+      } catch {
+        resolvedAuthorId = undefined;
+      }
+    }
+
+    return this.interactionRepository.getUserInteractionsForPosts(userId, postIds, resolvedAuthorId);
   }
 
   // ================= BOOKMARKS =================

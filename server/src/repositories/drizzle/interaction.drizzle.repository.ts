@@ -1,7 +1,7 @@
-import { eq, and, sql, desc, inArray, isNull } from 'drizzle-orm';
+import { eq, and, or, sql, desc, inArray, isNull } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import { claps, bookmarks, follows, comments, posts, users, postTags, tags } from '../../db/schema/index.js';
-import { IInteractionRepository, CreateCommentData } from '../interfaces/interaction.repository.interface.js';
+import { IInteractionRepository, CreateCommentData, UserInteractionsStatus } from '../interfaces/interaction.repository.interface.js';
 import {
   ClapResult,
   CommentItem,
@@ -34,24 +34,60 @@ export class InteractionDrizzleRepository implements IInteractionRepository {
   }
 
   // ================= CLAPS =================
-  public async clap(postId: string, userId: string, increment = 1): Promise<ClapResult> {
-    const inc = Math.max(1, Math.min(increment, 50));
+  public async clap(
+    postId: string,
+    userId: string,
+    increment = 1,
+    maxClaps = 50,
+    toggle = false
+  ): Promise<ClapResult> {
+    const cap = Math.max(1, Math.min(maxClaps, 50));
+    const inc = Math.max(1, Math.min(increment, cap));
 
     return db.transaction(async (tx) => {
-      await tx
-        .insert(claps)
-        .values({
-          postId,
-          userId,
-          count: inc,
-        })
-        .onConflictDoUpdate({
-          target: [claps.postId, claps.userId],
-          set: {
-            count: sql`LEAST(50, ${claps.count} + ${inc})`,
-            updatedAt: new Date(),
-          },
-        });
+      if (toggle) {
+        const [existing] = await tx
+          .select({ count: claps.count })
+          .from(claps)
+          .where(and(eq(claps.postId, postId), eq(claps.userId, userId)))
+          .limit(1);
+
+        if (existing && Number(existing.count) >= 1) {
+          await tx
+            .delete(claps)
+            .where(and(eq(claps.postId, postId), eq(claps.userId, userId)));
+        } else {
+          await tx
+            .insert(claps)
+            .values({
+              postId,
+              userId,
+              count: 1,
+            })
+            .onConflictDoUpdate({
+              target: [claps.postId, claps.userId],
+              set: {
+                count: 1,
+                updatedAt: new Date(),
+              },
+            });
+        }
+      } else {
+        await tx
+          .insert(claps)
+          .values({
+            postId,
+            userId,
+            count: inc,
+          })
+          .onConflictDoUpdate({
+            target: [claps.postId, claps.userId],
+            set: {
+              count: sql`LEAST(${cap}, ${claps.count} + ${inc})`,
+              updatedAt: new Date(),
+            },
+          });
+      }
 
       const [userClap] = await tx
         .select({ count: claps.count })
@@ -83,6 +119,44 @@ export class InteractionDrizzleRepository implements IInteractionRepository {
       .limit(1);
 
     return Number(row?.count || 0);
+  }
+
+  public async getUserInteractionsForPosts(
+    userId: string,
+    postIds: string[],
+    authorId?: string
+  ): Promise<UserInteractionsStatus> {
+    const clapsByPostId: Record<string, number> = {};
+    let bookmarkedPostIds: string[] = [];
+
+    if (postIds.length > 0) {
+      const [clapRows, bookmarkRows] = await Promise.all([
+        db
+          .select({ postId: claps.postId, count: claps.count })
+          .from(claps)
+          .where(and(eq(claps.userId, userId), inArray(claps.postId, postIds))),
+        db
+          .select({ postId: bookmarks.postId })
+          .from(bookmarks)
+          .where(and(eq(bookmarks.userId, userId), inArray(bookmarks.postId, postIds))),
+      ]);
+
+      for (const r of clapRows) {
+        clapsByPostId[r.postId] = Number(r.count || 0);
+      }
+      bookmarkedPostIds = bookmarkRows.map((r) => r.postId);
+    }
+
+    let followingAuthor: boolean | undefined;
+    if (authorId) {
+      followingAuthor = await this.isFollowing(userId, authorId);
+    }
+
+    return {
+      clapsByPostId,
+      bookmarkedPostIds,
+      ...(followingAuthor !== undefined ? { followingAuthor } : {}),
+    };
   }
 
   // ================= BOOKMARKS =================
@@ -120,7 +194,7 @@ export class InteractionDrizzleRepository implements IInteractionRepository {
       eq(bookmarks.userId, userId),
       eq(posts.status, 'published'),
       isNull(posts.deletedAt),
-      isNull(users.deletedAt),
+      or(isNull(posts.authorId), isNull(users.deletedAt))!,
     ];
 
     if (pagination?.cursor) {
@@ -139,11 +213,16 @@ export class InteractionDrizzleRepository implements IInteractionRepository {
     const rows = await db
       .select({
         post: posts,
-        author: users,
+        author: {
+          id: users.id,
+          username: users.username,
+          name: users.name,
+          avatarUrl: users.avatarUrl,
+        },
       })
       .from(bookmarks)
       .innerJoin(posts, eq(bookmarks.postId, posts.id))
-      .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(users, eq(posts.authorId, users.id))
       .where(and(...conditions))
       .orderBy(desc(bookmarks.createdAt), desc(bookmarks.postId))
       .limit(limit + 1);
@@ -153,9 +232,10 @@ export class InteractionDrizzleRepository implements IInteractionRepository {
     const tagsMap = await this.getTagsForPosts(items.map(({ post }) => post.id));
 
     const mapped: PostWithAuthor[] = items.map(({ post, author }) => {
-      const authorInfo = post.isAnonymous
-        ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-        : { id: author.id, username: author.username, name: author.name, avatarUrl: author.avatarUrl };
+      const authorInfo =
+        post.isAnonymous || !author?.id
+          ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
+          : { id: author.id, username: author.username || 'author', name: author.name, avatarUrl: author.avatarUrl };
 
       let contentString = '';
       if (typeof post.content === 'object' && post.content !== null && 'body' in post.content) {

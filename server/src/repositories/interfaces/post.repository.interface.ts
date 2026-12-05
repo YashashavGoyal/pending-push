@@ -12,7 +12,7 @@ export interface CreatePostData {
   status?: 'draft' | 'published' | 'archived';
   tags?: string[];
   readingTimeMinutes: number;
-  authorId: string;
+  authorId: string | null;
   config?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
 }

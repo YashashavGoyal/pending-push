@@ -1,11 +1,16 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { fetchTutorials } from '@/lib/api';
 import { TutorialTrack } from '@/lib/types';
+import { useAuth } from '@/lib/auth-context';
+import { useIsClient } from '@/lib/storage-store';
 
 export default function TutorialsPage() {
+  const { user } = useAuth();
+  const userId = user?.id || 'guest';
+  const isClient = useIsClient();
   const [tracks, setTracks] = useState<TutorialTrack[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'all' | 'started' | 'completed' | 'saved'>('all');
@@ -18,7 +23,35 @@ export default function TutorialsPage() {
     });
   }, []);
 
-  const filteredTracks = tracks.filter(track => {
+  const enrichedTracks = useMemo(() => {
+    return tracks.map(track => {
+      let localCount = track.completedSteps;
+      if (isClient && typeof window !== 'undefined') {
+        try {
+          const raw = localStorage.getItem(`tutorial_progress_${userId}_${track.id}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              localCount = Math.min(track.totalSteps, parsed.length);
+            }
+          }
+        } catch {}
+      }
+      const status: TutorialTrack['status'] =
+        localCount >= track.totalSteps && track.totalSteps > 0
+          ? 'completed'
+          : localCount > 0
+          ? 'started'
+          : track.status;
+      return {
+        ...track,
+        completedSteps: localCount,
+        status,
+      };
+    });
+  }, [tracks, isClient, userId]);
+
+  const filteredTracks = enrichedTracks.filter(track => {
     // Filter by tab
     if (activeTab === 'started' && track.status !== 'started') return false;
     if (activeTab === 'completed' && track.status !== 'completed') return false;
@@ -35,9 +68,9 @@ export default function TutorialsPage() {
     return true;
   });
 
-  const startedCount = tracks.filter(t => t.status === 'started').length;
-  const completedCount = tracks.filter(t => t.status === 'completed').length;
-  const savedCount = tracks.filter(t => t.status === 'saved').length;
+  const startedCount = enrichedTracks.filter(t => t.status === 'started').length;
+  const completedCount = enrichedTracks.filter(t => t.status === 'completed').length;
+  const savedCount = enrichedTracks.filter(t => t.status === 'saved').length;
 
   return (
     <main className="page-wrapper">
@@ -58,7 +91,7 @@ export default function TutorialsPage() {
 
           <div className="space-actions">
             <Link
-              href="/studio"
+              href="/studio?space=tutorials"
               className="btn btn-primary btn-sm"
               style={{ borderRadius: 'var(--radius-full)' }}
             >
@@ -169,7 +202,7 @@ export default function TutorialsPage() {
             <p className="text-secondary" style={{ maxWidth: '440px', margin: '0 auto var(--space-4)', fontSize: '0.925rem' }}>
               Structured tutorials and multi-step engineering masterclasses will appear here once published from the Author Studio.
             </p>
-            <Link href="/studio" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
+            <Link href="/studio?space=tutorials" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
               Open Studio &rarr;
             </Link>
           </div>

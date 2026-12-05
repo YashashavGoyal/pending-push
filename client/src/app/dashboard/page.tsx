@@ -329,7 +329,16 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                  {savedBookmarks.map(story => (
+                  {savedBookmarks.map(story => {
+                    const storyHref =
+                      story.category === 'dev-log'
+                        ? `/dev-logs/${story.slug}`
+                        : story.category === 'tutorial'
+                        ? `/tutorials/${story.slug}`
+                        : story.category === 'confession'
+                        ? '/confessions'
+                        : `/articles/${story.slug}`;
+                    return (
                     <div
                       key={story.id}
                       style={{
@@ -344,7 +353,7 @@ export default function DashboardPage() {
                     >
                       <div>
                         <Link
-                          href={story.category === 'dev-log' ? `/dev-logs/${story.slug}` : `/articles/${story.slug}`}
+                          href={storyHref}
                           style={{ fontWeight: 600, fontSize: '0.925rem', color: 'var(--text-main)', textDecoration: 'none' }}
                         >
                           {story.title}
@@ -356,7 +365,7 @@ export default function DashboardPage() {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                         <Link
-                          href={story.category === 'dev-log' ? `/dev-logs/${story.slug}` : `/articles/${story.slug}`}
+                          href={storyHref}
                           className="btn btn-secondary btn-sm"
                           style={{ padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-full)' }}
                         >
@@ -373,7 +382,8 @@ export default function DashboardPage() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

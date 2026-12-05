@@ -6,15 +6,16 @@ import { Post, PostWithAuthor, PostFormat, PaginatedResult } from '../types/inde
 export class PostService {
   constructor(private readonly postRepository: IPostRepository) {}
 
-  public async createPost(authorId: string, input: CreatePostInput): Promise<Post> {
+  public async createPost(authorId: string | null, input: CreatePostInput): Promise<Post> {
     const slug = this.generateSlug(input.title);
     const readingTimeMinutes = this.calculateReadingTime(input.content);
     const format = input.format || 'article';
-    // Confessions are anonymous by default
-    const isAnonymous = format === 'confession' ? true : (input.isAnonymous ?? false);
+    // Confessions are anonymous by default; unauthenticated submissions are always published confessions
+    const isAnonymous = format === 'confession' || authorId === null ? true : (input.isAnonymous ?? false);
 
-    const isPublished = input.status ? input.status === 'published' : (input.published ?? true);
-    const status = input.status || (isPublished ? 'published' : 'draft');
+    const isGuest = authorId === null;
+    const isPublished = isGuest ? true : (input.status ? input.status === 'published' : (input.published ?? true));
+    const status = isGuest ? 'published' : (input.status || (isPublished ? 'published' : 'draft'));
 
     return this.postRepository.create({
       title: input.title,
@@ -34,6 +35,17 @@ export class PostService {
     });
   }
 
+  private assertCanModify(
+    post: Post,
+    userId: string,
+    userRole: 'user' | 'admin',
+    message: string
+  ): void {
+    if ((post.authorId === null || post.authorId !== userId) && userRole !== 'admin') {
+      throw new ForbiddenError(message);
+    }
+  }
+
   public async editPost(
     postId: string,
     userId: string,
@@ -45,9 +57,7 @@ export class PostService {
       throw new NotFoundError('Post not found');
     }
 
-    if (post.authorId !== userId && userRole !== 'admin') {
-      throw new ForbiddenError('You are not authorized to edit this post');
-    }
+    this.assertCanModify(post, userId, userRole, 'You are not authorized to edit this post');
 
     let slug = post.slug;
     if (input.title && input.title !== post.title) {
@@ -82,9 +92,7 @@ export class PostService {
       throw new NotFoundError('Post not found');
     }
 
-    if (post.authorId !== userId && userRole !== 'admin') {
-      throw new ForbiddenError('You are not authorized to publish this post');
-    }
+    this.assertCanModify(post, userId, userRole, 'You are not authorized to publish this post');
 
     const published = await this.postRepository.publish(postId);
     if (!published) {
@@ -100,9 +108,7 @@ export class PostService {
       throw new NotFoundError('Post not found');
     }
 
-    if (post.authorId !== userId && userRole !== 'admin') {
-      throw new ForbiddenError('You are not authorized to unpublish this post');
-    }
+    this.assertCanModify(post, userId, userRole, 'You are not authorized to unpublish this post');
 
     const unpublished = await this.postRepository.unpublish(postId);
     if (!unpublished) {
@@ -126,9 +132,7 @@ export class PostService {
       throw new NotFoundError('Post not found');
     }
 
-    if (post.authorId !== userId && userRole !== 'admin') {
-      throw new ForbiddenError('You are not authorized to view or edit this draft');
-    }
+    this.assertCanModify(post, userId, userRole, 'You are not authorized to view or edit this draft');
 
     return post;
   }
@@ -139,9 +143,7 @@ export class PostService {
       throw new NotFoundError('Post not found');
     }
 
-    if (post.authorId !== userId && userRole !== 'admin') {
-      throw new ForbiddenError('You are not authorized to delete this post');
-    }
+    this.assertCanModify(post, userId, userRole, 'You are not authorized to delete this post');
 
     await this.postRepository.deleteById(postId);
   }

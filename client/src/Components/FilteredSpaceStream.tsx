@@ -99,10 +99,19 @@ export default function FilteredSpaceStream({
                 </h3>
                 <p className="story-excerpt">{item.summary}</p>
                 <div className="story-meta-row">
-                  <Link href={`/profile/${item.author.username}`} className="story-author-chip">
-                    <img className="story-author-avatar" src={item.author.avatar} alt={item.author.name} />
-                    <span>{item.author.name}</span>
-                  </Link>
+                  {item.category === 'confession' || item.author.username === 'Anonymous Developer' ? (
+                    <span className="story-author-chip">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img className="story-author-avatar" src={item.author.avatar} alt={item.author.name} />
+                      <span>{item.author.name}</span>
+                    </span>
+                  ) : (
+                    <Link href={`/profile/${item.author.username}`} className="story-author-chip">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img className="story-author-avatar" src={item.author.avatar} alt={item.author.name} />
+                      <span>{item.author.name}</span>
+                    </Link>
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <span>{item.readTime}</span>
                     <span>•</span>

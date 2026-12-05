@@ -7,9 +7,10 @@ import { fetchComments, addComment, deleteComment, CommentItem } from '@/lib/api
 
 interface StoryCommentsProps {
   postId: string;
+  variant?: 'page' | 'embedded';
 }
 
-export default function StoryComments({ postId }: StoryCommentsProps) {
+export default function StoryComments({ postId, variant = 'page' }: StoryCommentsProps) {
   const { user, token, isAuthenticated } = useAuth();
 
   const [comments, setComments] = useState<CommentItem[]>([]);
@@ -108,13 +109,36 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
     return user.role === 'admin' || user.id === authorId || user.username === authorUsername;
   };
 
+  const isEmbedded = variant === 'embedded';
+
   return (
-    <section style={{ marginTop: 'var(--space-10)', paddingTop: 'var(--space-8)', borderTop: '1px solid var(--border-subtle)' }}>
+    <section
+      style={
+        isEmbedded
+          ? {
+              marginTop: 'var(--space-4)',
+              paddingTop: 'var(--space-4)',
+              borderTop: '1px solid var(--border-subtle)',
+            }
+          : {
+              marginTop: 'var(--space-8)',
+            }
+      }
+    >
       
       {/* Discussion Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-6)' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.5rem',
+          marginBottom: isEmbedded ? 'var(--space-4)' : 'var(--space-6)',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+          <h2 style={{ fontSize: isEmbedded ? '1.15rem' : '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
             Discussion &amp; Notes
           </h2>
           <span className="badge badge-dev" style={{ fontSize: '0.8rem' }}>

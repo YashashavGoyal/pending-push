@@ -24,6 +24,7 @@ export interface Post {
     subtext?: string;
     badge?: string;
   };
+  metadata?: Record<string, unknown>;
 }
 
 export interface TutorialTrack {
@@ -42,6 +43,7 @@ export interface TutorialTrack {
 
 export interface Confession {
   id: string;
+  title?: string;
   alias: string;
   avatarIcon: string;
   category: 'incidents' | 'imposter' | 'career' | 'latenight';

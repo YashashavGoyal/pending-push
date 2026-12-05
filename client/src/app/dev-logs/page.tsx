@@ -33,7 +33,7 @@ export default async function DevLogsPage() {
 
           <div className="space-actions">
             <Link
-              href="/studio"
+              href="/studio?space=dev-logs"
               className="btn btn-primary btn-sm"
               style={{ borderRadius: 'var(--radius-full)' }}
             >

@@ -3,42 +3,61 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Confession } from '@/lib/types';
-import { createPost, fetchConfessions, clapPost } from '@/lib/api';
+import { fetchConfessions, clapPost, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import MarkdownRenderer from '@/Components/MarkdownRenderer';
+import StoryComments from '@/Components/StoryComments';
 
 type ConfessionFilter = 'all' | 'incidents' | 'imposter' | 'career' | 'latenight';
 
 export default function ConfessionsPage() {
-  const { token, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated } = useAuth();
   const [confessions, setConfessions] = useState<Confession[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<ConfessionFilter>('all');
-  const [modalOpen, setModalOpen] = useState(false);
-  const [newAlias, setNewAlias] = useState('');
-  const [newMessage, setNewMessage] = useState('');
-  const [newCategory, setNewCategory] = useState<'incidents' | 'imposter' | 'career' | 'latenight'>('incidents');
-  const [relatedIds, setRelatedIds] = useState<Record<string, boolean>>({});
+  const [relatedState, setRelatedState] = useState<{
+    ownerKey: string;
+    ids: Record<string, boolean>;
+  }>({ ownerKey: '', ids: {} });
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
   const [actionError, setActionError] = useState('');
-  const [submitError, setSubmitError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+
+  const ownerKey = user?.id || 'guest';
+  const relatedIds = relatedState.ownerKey === ownerKey ? relatedState.ids : {};
 
   useEffect(() => {
+    let active = true;
     fetchConfessions().then(data => {
+      if (!active) return;
       setConfessions(data);
       setLoading(false);
     });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (!modalOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setModalOpen(false);
+    if (!isAuthenticated || !token || confessions.length === 0) return;
+    let active = true;
+    fetchInteractionStatus(
+      confessions.map(c => c.id),
+      undefined,
+      token
+    ).then(status => {
+      if (!active || !status) return;
+      const hydrated: Record<string, boolean> = {};
+      for (const c of confessions) {
+        if ((status.clapsByPostId[c.id] || 0) >= 1) {
+          hydrated[c.id] = true;
+        }
       }
+      setRelatedState({ ownerKey, ids: hydrated });
+    });
+    return () => {
+      active = false;
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen]);
+  }, [isAuthenticated, token, confessions, ownerKey]);
 
   const handleRelate = async (id: string) => {
     setActionError('');
@@ -46,94 +65,62 @@ export default function ConfessionsPage() {
       setActionError('Please sign in to send empathy claps to confessions.');
       return;
     }
-    if (relatedIds[id]) {
-      return;
-    }
+    const wasRelated = Boolean(relatedIds[id]);
+    const nextRelated = !wasRelated;
 
     setConfessions(prev =>
-      prev.map(c => (c.id === id ? { ...c, relates: c.relates + 1 } : c))
+      prev.map(c =>
+        c.id === id
+          ? { ...c, relates: nextRelated ? c.relates + 1 : Math.max(0, c.relates - 1) }
+          : c
+      )
     );
-    setRelatedIds(prev => ({ ...prev, [id]: true }));
+    setRelatedState(prev => {
+      const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
+      if (nextRelated) {
+        nextIds[id] = true;
+      } else {
+        delete nextIds[id];
+      }
+      return { ownerKey, ids: nextIds };
+    });
 
     const res = await clapPost(id, 1, token);
     if (!res.success) {
       setConfessions(prev =>
-        prev.map(c => (c.id === id ? { ...c, relates: Math.max(0, c.relates - 1) } : c))
+        prev.map(c =>
+          c.id === id
+            ? { ...c, relates: wasRelated ? c.relates + 1 : Math.max(0, c.relates - 1) }
+            : c
+        )
       );
-      setRelatedIds(prev => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
+      setRelatedState(prev => {
+        const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
+        if (wasRelated) {
+          nextIds[id] = true;
+        } else {
+          delete nextIds[id];
+        }
+        return { ownerKey, ids: nextIds };
       });
       setActionError(res.message || 'Unable to record your reaction. Please try again.');
-    } else if (typeof res.totalClaps === 'number') {
-      setConfessions(prev =>
-        prev.map(c => (c.id === id ? { ...c, relates: res.totalClaps! } : c))
-      );
-    }
-  };
-
-  const handleSubmitConfession = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newMessage.trim()) return;
-
-    setSubmitError('');
-    if (!isAuthenticated || !token) {
-      setSubmitError('Please sign in first to post an anonymous confession.');
-      return;
-    }
-
-    const categoryLabels: Record<string, string> = {
-      incidents: 'Incidents & Production',
-      imposter: 'Imposter Syndrome',
-      career: 'Career & Team',
-      latenight: 'Late Night Regrets'
-    };
-
-    const aliasName = newAlias.trim() || 'Anonymous Developer';
-    setSubmitting(true);
-
-    const res = await createPost(
-      {
-        title: `Confession: ${newMessage.trim().slice(0, 40)}${newMessage.trim().length > 40 ? '...' : ''}`,
-        content: newMessage.trim(),
-        format: 'confession',
-        status: 'published',
-        isAnonymous: true,
-        summary: newMessage.trim().slice(0, 140),
-        metadata: {
-          confessionCategory: newCategory,
-          avatarIcon: 'fox',
-          alias: aliasName,
+    } else {
+      const serverRelated = typeof res.userClaps === 'number' ? res.userClaps >= 1 : nextRelated;
+      setRelatedState(prev => {
+        const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
+        if (serverRelated) {
+          nextIds[id] = true;
+        } else {
+          delete nextIds[id];
         }
-      },
-      token
-    );
-
-    setSubmitting(false);
-
-    if (!res.success) {
-      setSubmitError(res.message || 'Failed to publish anonymous confession. Please try again.');
-      return;
+        return { ownerKey, ids: nextIds };
+      });
+      if (typeof res.totalClaps === 'number') {
+        setConfessions(prev =>
+          prev.map(c => (c.id === id ? { ...c, relates: res.totalClaps! } : c))
+        );
+      }
     }
-
-    const newConfession: Confession = {
-      id: res.post?.id || `cf-${Date.now()}`,
-      alias: aliasName,
-      avatarIcon: 'fox',
-      category: newCategory,
-      categoryLabel: categoryLabels[newCategory],
-      message: newMessage.trim(),
-      timeAgo: 'Just now',
-      relates: 0,
-      commentsCount: 0
-    };
-
-    setConfessions(prev => [newConfession, ...prev]);
-    setNewAlias('');
-    setNewMessage('');
-    setSubmitError('');
-    setModalOpen(false);
   };
 
   const filteredConfessions = confessions.filter(c => {
@@ -161,8 +148,8 @@ export default function ConfessionsPage() {
           </div>
 
           <div className="space-actions">
-            <button
-              onClick={() => setModalOpen(true)}
+            <Link
+              href="/studio?space=confessions"
               className="btn btn-primary btn-sm"
               style={{
                 borderRadius: 'var(--radius-full)',
@@ -177,7 +164,7 @@ export default function ConfessionsPage() {
                 </svg>
               </span>
               <span>Write Confession</span>
-            </button>
+            </Link>
           </div>
         </section>
 
@@ -187,7 +174,7 @@ export default function ConfessionsPage() {
           {/* LEFT COLUMN: CONFESSIONS FEED */}
           <div>
 
-            {/* Interactive Fast-Compose Prompt Box */}
+            {/* Studio Compose Banner */}
             <div
               style={{
                 backgroundColor: 'rgba(249, 115, 22, 0.03)',
@@ -198,7 +185,8 @@ export default function ConfessionsPage() {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 'var(--space-4)'
+                gap: 'var(--space-4)',
+                flexWrap: 'wrap'
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
@@ -224,17 +212,17 @@ export default function ConfessionsPage() {
                     Have an untold incident or quiet regret?
                   </div>
                   <div style={{ fontSize: '0.825rem', color: 'var(--text-muted)' }}>
-                    No usernames attached. 100% anonymous &amp; unindexed.
+                    No usernames attached. Write in full Markdown inside Author Studio.
                   </div>
                 </div>
               </div>
-              <button
-                onClick={() => setModalOpen(true)}
+              <Link
+                href="/studio?space=confessions"
                 className="btn btn-secondary btn-sm"
                 style={{ borderRadius: 'var(--radius-full)', flexShrink: 0 }}
               >
                 Share Anonymously &rarr;
-              </button>
+              </Link>
             </div>
 
             {/* Filter Pills */}
@@ -309,88 +297,127 @@ export default function ConfessionsPage() {
                   <p className="text-secondary" style={{ maxWidth: '420px', margin: '0 auto var(--space-4)', fontSize: '0.9rem' }}>
                     There are no uncommitted confessions in this filter yet. Be the first to anonymously share your story.
                   </p>
-                  <button
-                    onClick={() => setModalOpen(true)}
+                  <Link
+                    href="/studio?space=confessions"
                     className="btn btn-secondary btn-sm"
                     style={{ borderRadius: 'var(--radius-full)' }}
                   >
                     Share First Confession &rarr;
-                  </button>
+                  </Link>
                 </div>
               ) : (
                 filteredConfessions.map(confession => {
-                const isRel = relatedIds[confession.id];
-                return (
-                  <article
-                    key={confession.id}
-                    className="card"
-                    style={{
-                      borderRadius: 'var(--radius-xl)',
-                      padding: 'var(--space-6)',
-                      border: '1px solid var(--border-card)',
-                      transition: 'all var(--transition-normal)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-3)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <div
+                  const isRel = Boolean(relatedIds[confession.id]);
+                  const showTitle =
+                    confession.title &&
+                    !confession.message.trimStart().startsWith('#');
+                  return (
+                    <article
+                      key={confession.id}
+                      className="card"
+                      style={{
+                        borderRadius: 'var(--radius-xl)',
+                        padding: 'var(--space-6)',
+                        border: '1px solid var(--border-card)',
+                        transition: 'all var(--transition-normal)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-3)', flexWrap: 'wrap', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <div
+                            style={{
+                              width: '2rem',
+                              height: '2rem',
+                              borderRadius: 'var(--radius-full)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: 'var(--accent-rose-subtle)',
+                              color: 'var(--accent-rose)',
+                              fontSize: '0.8rem',
+                              fontWeight: 700
+                            }}
+                          >
+                            🦊
+                          </div>
+                          <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                            {confession.alias}
+                          </span>
+                          <span className="text-muted" style={{ fontSize: '0.8rem' }}>• {confession.timeAgo}</span>
+                        </div>
+                        <span className="badge badge-confession">{confession.categoryLabel}</span>
+                      </div>
+
+                      {showTitle && (
+                        <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 var(--space-3)', color: 'var(--text-main)' }}>
+                          {confession.title}
+                        </h2>
+                      )}
+
+                      <div className="prose" style={{ fontSize: '0.95rem', marginBottom: 'var(--space-4)' }}>
+                        <MarkdownRenderer content={confession.message} />
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border-subtle)', paddingTop: 'var(--space-3)', fontSize: '0.825rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleRelate(confession.id)}
+                          aria-pressed={isRel}
+                          title={isRel ? 'Click to remove your relate' : 'Relate to this confession'}
+                          className="btn btn-secondary btn-sm"
                           style={{
-                            width: '2rem',
-                            height: '2rem',
                             borderRadius: 'var(--radius-full)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: 'var(--accent-rose-subtle)',
-                            color: 'var(--accent-rose)',
-                            fontSize: '0.8rem',
-                            fontWeight: 700
+                            color: isRel ? 'var(--accent-rose)' : undefined,
+                            borderColor: isRel ? 'var(--accent-rose)' : undefined,
+                            cursor: 'pointer',
+                            opacity: 1
                           }}
                         >
-                          🦊
-                        </div>
-                        <span style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-main)' }}>
-                          {confession.alias}
-                        </span>
-                        <span className="text-muted" style={{ fontSize: '0.8rem' }}>• {confession.timeAgo}</span>
+                          <span className="icon icon-sm">
+                            <svg viewBox="0 0 24 24" fill={isRel ? 'currentColor' : 'none'} stroke="currentColor">
+                              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                            </svg>
+                          </span>
+                          <span>{isRel ? 'Related' : 'I Relate'} ({confession.relates})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedComments(prev => ({
+                              ...prev,
+                              [confession.id]: !prev[confession.id],
+                            }))
+                          }
+                          aria-expanded={Boolean(expandedComments[confession.id])}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            color: expandedComments[confession.id] ? 'var(--accent-rose)' : 'var(--text-muted)',
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer',
+                            font: 'inherit',
+                            padding: '0.2rem 0.4rem'
+                          }}
+                        >
+                          <span className="icon icon-sm">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                            </svg>
+                          </span>
+                          <span>{confession.commentsCount} replies</span>
+                        </button>
                       </div>
-                      <span className="badge badge-confession">{confession.categoryLabel}</span>
-                    </div>
 
-                    <p style={{ fontSize: '0.975rem', lineHeight: 1.65, color: 'var(--text-main)', marginBottom: 'var(--space-4)', fontStyle: 'italic' }}>
-                      &ldquo;{confession.message}&rdquo;
-                    </p>
-
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border-subtle)', paddingTop: 'var(--space-3)', fontSize: '0.825rem' }}>
-                      <button
-                        onClick={() => handleRelate(confession.id)}
-                        className="btn btn-secondary btn-sm"
-                        style={{
-                          borderRadius: 'var(--radius-full)',
-                          color: isRel ? 'var(--accent-rose)' : undefined,
-                          borderColor: isRel ? 'var(--accent-rose)' : undefined
-                        }}
-                      >
-                        <span className="icon icon-sm">
-                          <svg viewBox="0 0 24 24" fill={isRel ? 'currentColor' : 'none'} stroke="currentColor">
-                            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-                          </svg>
-                        </span>
-                        <span>I Relate ({confession.relates})</span>
-                      </button>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-muted)' }}>
-                        <span className="icon icon-sm">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                          </svg>
-                        </span>
-                        <span>{confession.commentsCount} replies</span>
-                      </div>
-                    </div>
-                  </article>
-                );
-              }))}
+                      {expandedComments[confession.id] && (
+                        <StoryComments postId={confession.id} variant="embedded" />
+                      )}
+                    </article>
+                  );
+                })
+              )}
             </div>
 
           </div>
@@ -424,17 +451,20 @@ export default function ConfessionsPage() {
                     Resonant confessions will appear here once shared.
                   </p>
                 ) : (
-                  topResonant.map((item, idx) => (
-                    <div key={item.id} className="trending-item">
-                      <span className="trending-number" style={{ color: 'var(--accent-rose)' }}>0{idx + 1}</span>
-                      <div className="trending-content">
-                        <span className="trending-headline">
-                          {item.message.length > 68 ? `${item.message.slice(0, 68)}...` : item.message}
-                        </span>
-                        <span className="trending-byline">{item.relates} relates • {item.commentsCount} replies</span>
+                  topResonant.map((item, idx) => {
+                    const headlineSource = item.title || item.message.replace(/[#*`>]/g, '').trim();
+                    return (
+                      <div key={item.id} className="trending-item">
+                        <span className="trending-number" style={{ color: 'var(--accent-rose)' }}>0{idx + 1}</span>
+                        <div className="trending-content">
+                          <span className="trending-headline">
+                            {headlineSource.length > 68 ? `${headlineSource.slice(0, 68)}...` : headlineSource}
+                          </span>
+                          <span className="trending-byline">{item.relates} relates • {item.commentsCount} replies</span>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -444,149 +474,6 @@ export default function ConfessionsPage() {
         </div>
 
       </div>
-
-      {/* CONFESSION SUBMISSION MODAL */}
-      {modalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(18, 21, 28, 0.65)',
-            backdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 2000,
-            padding: 'var(--space-4)'
-          }}
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confession-modal-title"
-            style={{
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-card)',
-              borderRadius: 'var(--radius-xl)',
-              maxWidth: '520px',
-              width: '100%',
-              padding: 'var(--space-8)',
-              boxShadow: 'var(--shadow-popup)'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-              <h2 id="confession-modal-title" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                Post Anonymous Confession
-              </h2>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setModalOpen(false)}
-                className="btn-icon"
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {submitError && (
-              <div
-                role="alert"
-                style={{
-                  marginBottom: 'var(--space-4)',
-                  padding: 'var(--space-3)',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'rgba(225, 29, 72, 0.1)',
-                  border: '1px solid rgba(225, 29, 72, 0.25)',
-                  color: 'var(--accent-rose)',
-                  fontSize: '0.85rem'
-                }}
-              >
-                {submitError}{' '}
-                {!isAuthenticated && (
-                  <Link href="/login" style={{ fontWeight: 700, textDecoration: 'underline', color: 'inherit' }}>
-                    Go to login
-                  </Link>
-                )}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitConfession} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.825rem', fontWeight: 600, marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>
-                  Anonymous Pseudonym (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={newAlias}
-                  onChange={(e) => setNewAlias(e.target.value)}
-                  className="form-input"
-                  placeholder="e.g. Quiet Architect, Midnight Deployer"
-                  style={{ borderRadius: 'var(--radius-md)' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.825rem', fontWeight: 600, marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>
-                  Category
-                </label>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as 'incidents' | 'imposter' | 'career' | 'latenight')}
-                  className="form-input"
-                  style={{ borderRadius: 'var(--radius-md)' }}
-                >
-                  <option value="incidents">Incidents &amp; Production</option>
-                  <option value="imposter">Imposter Syndrome</option>
-                  <option value="career">Career &amp; Team</option>
-                  <option value="latenight">Late Night Regrets</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.825rem', fontWeight: 600, marginBottom: '0.25rem', color: 'var(--text-secondary)' }}>
-                  Your Confession
-                </label>
-                <textarea
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  className="form-input"
-                  rows={4}
-                  placeholder="What happened? What did you learn? No judgments here..."
-                  required
-                  style={{ borderRadius: 'var(--radius-md)', resize: 'vertical' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ borderRadius: 'var(--radius-full)' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="btn btn-primary btn-sm"
-                  style={{
-                    borderRadius: 'var(--radius-full)',
-                    backgroundColor: 'var(--accent-rose)',
-                    borderColor: 'var(--accent-rose)'
-                  }}
-                >
-                  {submitting ? 'Publishing...' : 'Post Anonymously'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
     </main>
   );
 }

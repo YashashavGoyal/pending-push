@@ -90,6 +90,40 @@ describe('Post & Spaces HTTP Endpoints', () => {
       expect(body.post.format).toBe('confession');
       expect(body.post.isAnonymous).toBe(true);
     });
+
+    it('should allow unauthenticated guest submission for anonymous confessions', async () => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/posts/new',
+        payload: {
+          title: 'Guest Safe Harbor Confession',
+          content: 'I dropped a staging database on Friday evening and blamed caching.',
+          format: 'confession',
+          metadata: { category: 'War Story' },
+        },
+      });
+
+      expect(response.statusCode).toBe(201);
+      const body = JSON.parse(response.body);
+      expect(body.post.format).toBe('confession');
+      expect(body.post.isAnonymous).toBe(true);
+      expect(body.post.authorId).toBeNull();
+      expect(body.post.published).toBe(true);
+    });
+
+    it('should reject unauthenticated submission for non-confession formats', async () => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/posts/new',
+        payload: {
+          title: 'Unauthorized Article Attempt',
+          content: 'Trying to publish an article without a token should fail with 401.',
+          format: 'article',
+        },
+      });
+
+      expect(response.statusCode).toBe(401);
+    });
   });
 
   describe('Author Studio Drafts & Post Lifecycle', () => {

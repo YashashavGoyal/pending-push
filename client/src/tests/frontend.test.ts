@@ -446,3 +446,28 @@ test('Markdown Utils: isSafeHref blocks javascript/data URIs and permits safe pr
   assert.equal(isSafeHref('data:text/html,<script>alert(1)</script>'), false);
   assert.equal(isSafeHref('vbscript:msgbox(1)'), false);
 });
+
+test('Normalizers: normalizeConfession extracts markdown object body and normalizeTutorial ignores code fence comments', () => {
+  const conf = normalizeConfession({
+    id: 'cf-obj-1',
+    title: 'Production Incident',
+    content: { body: '## Lesson\n\nAlways verify target env before running migrations.' },
+    metadata: { confessionCategory: 'incidents', alias: 'Night Owl' },
+    clapsCount: 12,
+  });
+
+  assert.equal(conf.title, 'Production Incident');
+  assert.equal(conf.alias, 'Night Owl');
+  assert.equal(conf.message, '## Lesson\n\nAlways verify target env before running migrations.');
+
+  const tut = normalizeTutorial({
+    id: 'tut-fence-1',
+    title: 'API Setup',
+    content: '## Step 1: Init\n\n```bash\n## not a tutorial step heading\necho hi\n```\n\n## Step 2: Run',
+    metadata: { level: 'Beginner', duration: '10 mins' },
+  });
+
+  assert.equal(tut.totalSteps, 2);
+  assert.equal(tut.level, 'Beginner');
+  assert.equal(tut.status, 'saved');
+});

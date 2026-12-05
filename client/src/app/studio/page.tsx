@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTheme } from '@/Components/ThemeProvider';
@@ -17,36 +17,21 @@ import {
 } from '@/lib/api';
 import { Post } from '@/lib/types';
 
-function mapSpaceFromPost(category?: string): string {
-  if (category === 'dev-log') return 'dev-logs';
-  if (category === 'tutorial') return 'tutorials';
-  if (category === 'confession') return 'confessions';
-  return 'articles';
+type StudioSpace = 'dev-logs' | 'articles' | 'tutorials' | 'confessions';
+type TutorialLevel = 'Beginner' | 'Intermediate' | 'Advanced';
+type ConfessionCategory = 'incidents' | 'imposter' | 'career' | 'latenight';
+
+interface SpaceTemplate {
+  title: string;
+  tags: string[];
+  source: string;
 }
 
-function StudioContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const editPostId = searchParams.get('id');
-  const { theme, toggleTheme } = useTheme();
-  const { user, token, isAuthenticated, isLoading } = useAuth();
-
-  useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.push('/login');
-    }
-  }, [isLoading, isAuthenticated, router]);
-
-  const [title, setTitle] = useState('Zero-Copy Serialization in Fastify v5 with Avro');
-  const [selectedSpace, setSelectedSpace] = useState('dev-logs');
-  const [draftId, setDraftId] = useState<string | null>(null);
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
-  const [tags, setTags] = useState<string[]>(['Fastify', 'Architecture']);
-  const [tagInput, setTagInput] = useState('');
-  const [availableTags, setAvailableTags] = useState<TagItem[]>([]);
-  const [draftsList, setDraftsList] = useState<Post[]>([]);
-  const [draftsModalOpen, setDraftsModalOpen] = useState(false);
-  const [source, setSource] = useState(`## 1. Motivation & GC Pressure
+const SPACE_TEMPLATES: Record<StudioSpace, SpaceTemplate> = {
+  'dev-logs': {
+    title: 'Zero-Copy Serialization in Fastify v5 with Avro',
+    tags: ['Fastify', 'Architecture'],
+    source: `## 1. Motivation & GC Pressure
 
 When scaling our event telemetry ingestion pipeline to handle 100k requests/sec, heap snapshots exposed a critical bottleneck: standard \`JSON.stringify()\` was triggering frequent V8 minor GC pauses, accumulating over 420ms of stop-the-world latency every 30 seconds.
 
@@ -88,7 +73,126 @@ fastify.setSerializerCompiler(({ schema, method, url, httpStatus }) => {
 
 ---
 End of Technical RFC • Ready for staging.
-`);
+`,
+  },
+  articles: {
+    title: 'Why Boring Architecture Scales Faster Than Clever Abstractions',
+    tags: ['Architecture', 'Engineering'],
+    source: `## Context & Trade-offs
+
+Every engineering team hits a point where premature abstractions slow down routine product changes more than duplicate code ever could.
+
+### Principles We Followed
+
+- Prefer explicit data flow over hidden framework magic
+- Measure p95 latency before introducing caching layers
+- Keep module boundaries aligned with team ownership
+
+> Simplicity is prerequisite for reliability.
+`,
+  },
+  tutorials: {
+    title: 'Step-by-Step: Rate-Limited REST APIs with Fastify & Zod',
+    tags: ['Fastify', 'TypeScript'],
+    source: `This masterclass walks through schema validation, per-route rate limiting, and clean error mapping for Fastify v5 APIs. Each \`## Heading\` becomes an interactive step in the Tutorial Runner.
+
+## Step 1: Define Strict Route Schemas
+
+Validate request params, query strings, and payloads early at route boundaries:
+
+\`\`\`typescript
+import { z } from 'zod';
+
+export const createItemSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+});
+\`\`\`
+
+## Step 2: Configure Per-Route Rate Limiting
+
+Protect sensitive authentication endpoints without throttling public read endpoints:
+
+\`\`\`typescript
+fastify.post('/login', {
+  config: { rateLimit: { max: 5, timeWindow: '1 minute' } }
+}, controller.login);
+\`\`\`
+
+## Step 3: Verify Edge Cases & HTTP Status Codes
+
+Ensure your global error handler preserves \`400\` and \`429\` client error status codes instead of converting them to \`500\`.
+`,
+  },
+  confessions: {
+    title: 'I Ran a Production Migration Without a WHERE Clause on Friday Night',
+    tags: ['Confessions', 'PostMortem'],
+    source: `## What Happened
+
+I had two database shells open side by side and ran an update script thinking I was connected to staging.
+
+### How We Recovered
+
+- Restored from point-in-time recovery snapshot within 20 minutes
+- Added color-coded shell prompts and read-only default credentials
+
+> Every senior engineer has broken staging or production at least once — what matters is building safer guardrails afterward.
+`,
+  },
+};
+
+const CONFESSION_CATEGORY_LABELS: Record<ConfessionCategory, string> = {
+  incidents: 'Incidents & Production',
+  imposter: 'Imposter Syndrome',
+  career: 'Career & Team',
+  latenight: 'Late Night Regrets',
+};
+
+function parseSpaceParam(raw: string | null): StudioSpace {
+  if (raw === 'articles' || raw === 'dev-logs' || raw === 'tutorials' || raw === 'confessions') {
+    return raw;
+  }
+  return 'dev-logs';
+}
+
+function mapSpaceFromPost(category?: string): StudioSpace {
+  if (category === 'dev-log') return 'dev-logs';
+  if (category === 'tutorial') return 'tutorials';
+  if (category === 'confession') return 'confessions';
+  return 'articles';
+}
+
+function StudioContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const editPostId = searchParams.get('id');
+  const initialSpace = parseSpaceParam(searchParams.get('space'));
+  const { theme, toggleTheme } = useTheme();
+  const { user, token, isAuthenticated, isLoading } = useAuth();
+
+  const [selectedSpace, setSelectedSpace] = useState<StudioSpace>(initialSpace);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated && selectedSpace !== 'confessions') {
+      router.push('/login');
+    }
+  }, [isLoading, isAuthenticated, selectedSpace, router]);
+  const [title, setTitle] = useState(() => SPACE_TEMPLATES[initialSpace].title);
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [tags, setTags] = useState<string[]>(() => SPACE_TEMPLATES[initialSpace].tags);
+  const [tagInput, setTagInput] = useState('');
+  const [availableTags, setAvailableTags] = useState<TagItem[]>([]);
+  const [draftsList, setDraftsList] = useState<Post[]>([]);
+  const [draftsModalOpen, setDraftsModalOpen] = useState(false);
+  const [source, setSource] = useState(() => SPACE_TEMPLATES[initialSpace].source);
+
+  // Tutorial-specific metadata
+  const [tutorialLevel, setTutorialLevel] = useState<TutorialLevel>('Intermediate');
+  const [tutorialDuration, setTutorialDuration] = useState('25 mins');
+
+  // Confession-specific metadata
+  const [confessionCategory, setConfessionCategory] = useState<ConfessionCategory>('incidents');
+  const [confessionAlias, setConfessionAlias] = useState('');
 
   const [isPushed, setIsPushed] = useState(false);
   const [syncScroll, setSyncScroll] = useState(true);
@@ -103,6 +207,14 @@ End of Technical RFC • Ready for staging.
   const draftIdRef = useRef<string | null>(null);
   const hasUserEditedRef = useRef(false);
   const lastSavedSnapshotRef = useRef('');
+
+  // Unified undo/redo history for both typed edits and toolbar formatting actions
+  type EditorSnapshot = { source: string; selStart: number; selEnd: number };
+  const undoStackRef = useRef<EditorSnapshot[]>([]);
+  const redoStackRef = useRef<EditorSnapshot[]>([]);
+  const prevSourceRef = useRef<string>(SPACE_TEMPLATES[initialSpace].source);
+  const lastEditTimeRef = useRef<number>(0);
+  const [historyAvailability, setHistoryAvailability] = useState({ undo: false, redo: false });
 
   useEffect(() => {
     draftIdRef.current = draftId;
@@ -130,18 +242,43 @@ End of Technical RFC • Ready for staging.
       const loadedSpace = mapSpaceFromPost(loaded.category);
       const loadedContent = loaded.content || '';
       const loadedTags = loaded.tags || [];
+      const meta = (loaded.metadata || {}) as Record<string, unknown>;
       draftIdRef.current = loaded.id;
       setDraftId(loaded.id);
       setTitle(loaded.title);
+      prevSourceRef.current = loadedContent;
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      setHistoryAvailability({ undo: false, redo: false });
       setSource(loadedContent);
       setTags(loadedTags);
       setSelectedSpace(loadedSpace);
+
+      if (meta.level === 'Beginner' || meta.level === 'Intermediate' || meta.level === 'Advanced') {
+        setTutorialLevel(meta.level);
+      }
+      if (typeof meta.duration === 'string' && meta.duration) {
+        setTutorialDuration(meta.duration);
+      }
+      if (
+        meta.confessionCategory === 'incidents' ||
+        meta.confessionCategory === 'imposter' ||
+        meta.confessionCategory === 'career' ||
+        meta.confessionCategory === 'latenight'
+      ) {
+        setConfessionCategory(meta.confessionCategory);
+      }
+      if (typeof meta.alias === 'string') {
+        setConfessionAlias(meta.alias);
+      }
+
       hasUserEditedRef.current = false;
       lastSavedSnapshotRef.current = JSON.stringify({
         title: loaded.title.trim(),
         source: loadedContent.trim(),
         tags: loadedTags,
         selectedSpace: loadedSpace,
+        meta,
       });
       setSaveStatus('saved');
     });
@@ -149,6 +286,44 @@ End of Technical RFC • Ready for staging.
       cancelled = true;
     };
   }, [editPostId, token]);
+
+  // Compute tutorial sections & metadata helper shared by auto-save, publish, and Tutorial Preview
+  const tutorialPreview = useMemo(() => {
+    const normalized = source.replace(/\r\n/g, '\n');
+    const firstH2 = normalized.search(/^##\s+/m);
+    const introText = firstH2 > 0 ? normalized.slice(0, firstH2).trim() : '';
+    const afterIntro = firstH2 >= 0 ? normalized.slice(firstH2) : normalized;
+    const rawSections = afterIntro
+      ? afterIntro.split(/\n(?=##\s+)/).filter((s) => s.trim().length > 0)
+      : [];
+    const steps = rawSections.map((sec, idx) => {
+      const lines = sec.split('\n');
+      const isHeading = lines[0].startsWith('## ');
+      const stepTitle = isHeading ? lines[0].replace(/^##\s+/, '').trim() : `Step ${idx + 1}`;
+      const body = isHeading ? lines.slice(1).join('\n').trim() : sec.trim();
+      return { num: idx + 1, title: stepTitle, body };
+    });
+    return { introText, steps };
+  }, [source]);
+
+  const buildSpaceMetadata = (): Record<string, unknown> => {
+    if (selectedSpace === 'tutorials') {
+      return {
+        level: tutorialLevel,
+        duration: tutorialDuration.trim() || `${readTimeMins} mins`,
+        totalSteps: Math.max(1, tutorialPreview.steps.length),
+        status: 'saved',
+      };
+    }
+    if (selectedSpace === 'confessions') {
+      return {
+        confessionCategory,
+        alias: confessionAlias.trim() || 'Anonymous Developer',
+        avatarIcon: 'fox',
+      };
+    }
+    return {};
+  };
 
   // 2. Clean up timers & support Escape key on drafts modal
   useEffect(() => {
@@ -171,22 +346,24 @@ End of Technical RFC • Ready for staging.
   useEffect(() => {
     if (!hasUserEditedRef.current || !token || (!title.trim() && !source.trim())) return;
 
+    const spaceMeta = buildSpaceMetadata();
     const snapshot = JSON.stringify({
       title: title.trim(),
       source: source.trim(),
       tags,
       selectedSpace,
+      spaceMeta,
     });
     if (snapshot === lastSavedSnapshotRef.current) return;
 
     setSaveStatus('saving');
 
     const timer = setTimeout(async () => {
-      const formatMap: Record<string, string> = {
+      const formatMap: Record<StudioSpace, string> = {
         'dev-logs': 'dev_log',
-        'articles': 'article',
-        'tutorials': 'tutorial',
-        'confessions': 'confession',
+        articles: 'article',
+        tutorials: 'tutorial',
+        confessions: 'confession',
       };
 
       const payload = {
@@ -194,7 +371,9 @@ End of Technical RFC • Ready for staging.
         content: source.trim(),
         summary: source.replace(/[#*`>]/g, '').slice(0, 160).trim(),
         format: formatMap[selectedSpace] || 'dev_log',
+        isAnonymous: selectedSpace === 'confessions',
         tags,
+        metadata: spaceMeta,
         status: 'draft' as const,
         published: false,
       };
@@ -219,7 +398,8 @@ End of Technical RFC • Ready for staging.
     }, 2000);
 
     return () => clearTimeout(timer);
-  }, [title, source, tags, selectedSpace, token]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title, source, tags, selectedSpace, tutorialLevel, tutorialDuration, confessionCategory, confessionAlias, token]);
 
   // Extract headings from source (skipping fenced code blocks) for sync scroll & jump list
   const headings = useMemo(() => {
@@ -351,24 +531,134 @@ End of Technical RFC • Ready for staging.
     }
   };
 
+  const restoreEditorSnapshot = useCallback((snap: { source: string; selStart: number; selEnd: number }) => {
+    prevSourceRef.current = snap.source;
+    hasUserEditedRef.current = true;
+    setSource(snap.source);
+    requestAnimationFrame(() => {
+      const textarea = editorScrollRef.current;
+      if (!textarea) return;
+      textarea.focus();
+      const clampedStart = Math.max(0, Math.min(snap.source.length, snap.selStart));
+      const clampedEnd = Math.max(0, Math.min(snap.source.length, snap.selEnd));
+      textarea.setSelectionRange(clampedStart, clampedEnd);
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const previous = undoStackRef.current.pop();
+    if (!previous) return;
+    const textarea = editorScrollRef.current;
+    redoStackRef.current.push({
+      source: prevSourceRef.current,
+      selStart: textarea?.selectionStart ?? prevSourceRef.current.length,
+      selEnd: textarea?.selectionEnd ?? prevSourceRef.current.length,
+    });
+    lastEditTimeRef.current = 0;
+    setHistoryAvailability({
+      undo: undoStackRef.current.length > 0,
+      redo: redoStackRef.current.length > 0,
+    });
+    restoreEditorSnapshot(previous);
+  }, [restoreEditorSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) return;
+    const textarea = editorScrollRef.current;
+    undoStackRef.current.push({
+      source: prevSourceRef.current,
+      selStart: textarea?.selectionStart ?? prevSourceRef.current.length,
+      selEnd: textarea?.selectionEnd ?? prevSourceRef.current.length,
+    });
+    lastEditTimeRef.current = 0;
+    setHistoryAvailability({
+      undo: undoStackRef.current.length > 0,
+      redo: redoStackRef.current.length > 0,
+    });
+    restoreEditorSnapshot(next);
+  }, [restoreEditorSnapshot]);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        if (undoStackRef.current.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        if (redoStackRef.current.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  const handleSourceChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const nextVal = e.target.value;
+    const prevVal = prevSourceRef.current;
+    if (nextVal !== prevVal) {
+      const now = Date.now();
+      const caretAfter = e.target.selectionStart ?? nextVal.length;
+      const delta = nextVal.length - prevVal.length;
+      const approxPrevCaret = Math.max(0, Math.min(prevVal.length, caretAfter - delta));
+      const isTypingBurst = now - lastEditTimeRef.current < 650 && Math.abs(delta) === 1;
+      if (!isTypingBurst || undoStackRef.current.length === 0) {
+        undoStackRef.current.push({
+          source: prevVal,
+          selStart: approxPrevCaret,
+          selEnd: approxPrevCaret,
+        });
+        if (undoStackRef.current.length > 100) undoStackRef.current.shift();
+      }
+      lastEditTimeRef.current = now;
+      redoStackRef.current = [];
+      setHistoryAvailability({ undo: undoStackRef.current.length > 0, redo: false });
+    }
+    prevSourceRef.current = nextVal;
+    hasUserEditedRef.current = true;
+    setSource(nextVal);
+  };
+
   const insertSnippet = (prefix: string, suffix: string = '') => {
     hasUserEditedRef.current = true;
     const textarea = editorScrollRef.current;
+    const currentSource = prevSourceRef.current;
+    const start = textarea ? textarea.selectionStart : currentSource.length;
+    const end = textarea ? textarea.selectionEnd : currentSource.length;
+
+    undoStackRef.current.push({ source: currentSource, selStart: start, selEnd: end });
+    if (undoStackRef.current.length > 100) undoStackRef.current.shift();
+    lastEditTimeRef.current = 0;
+    redoStackRef.current = [];
+    setHistoryAvailability({ undo: true, redo: false });
+
     if (!textarea) {
-      setSource(prev => prev + '\n' + prefix + suffix);
+      const appended = currentSource + '\n' + prefix + suffix;
+      prevSourceRef.current = appended;
+      setSource(appended);
       return;
     }
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = source.substring(start, end);
+
+    const selectedText = currentSource.substring(start, end);
     const replacement = prefix + (selectedText || '') + suffix;
-    const newSource = source.substring(0, start) + replacement + source.substring(end);
+    const newSource = currentSource.substring(0, start) + replacement + currentSource.substring(end);
+    prevSourceRef.current = newSource;
     setSource(newSource);
 
-    setTimeout(() => {
+    requestAnimationFrame(() => {
       textarea.focus();
       textarea.setSelectionRange(start + prefix.length, start + prefix.length + (selectedText.length || 0));
-    }, 0);
+    });
   };
 
   const [isPublishing, setIsPublishing] = useState(false);
@@ -378,32 +668,87 @@ End of Technical RFC • Ready for staging.
     const nextSpace = mapSpaceFromPost(d.category);
     const nextContent = d.content || '';
     const nextTags = d.tags || [];
+    const meta = (d.metadata || {}) as Record<string, unknown>;
     draftIdRef.current = d.id;
     setDraftId(d.id);
     setTitle(d.title);
+    prevSourceRef.current = nextContent;
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    setHistoryAvailability({ undo: false, redo: false });
     setSource(nextContent);
     setTags(nextTags);
     setSelectedSpace(nextSpace);
+    if (meta.level === 'Beginner' || meta.level === 'Intermediate' || meta.level === 'Advanced') {
+      setTutorialLevel(meta.level);
+    }
+    if (typeof meta.duration === 'string' && meta.duration) {
+      setTutorialDuration(meta.duration);
+    }
+    if (
+      meta.confessionCategory === 'incidents' ||
+      meta.confessionCategory === 'imposter' ||
+      meta.confessionCategory === 'career' ||
+      meta.confessionCategory === 'latenight'
+    ) {
+      setConfessionCategory(meta.confessionCategory);
+    }
+    if (typeof meta.alias === 'string') {
+      setConfessionAlias(meta.alias);
+    }
     hasUserEditedRef.current = false;
     lastSavedSnapshotRef.current = JSON.stringify({
       title: d.title.trim(),
       source: nextContent.trim(),
       tags: nextTags,
       selectedSpace: nextSpace,
+      spaceMeta: meta,
     });
     setDraftsModalOpen(false);
   };
 
+  const handleSpaceChange = (nextSpace: StudioSpace) => {
+    setSelectedSpace(nextSpace);
+    if (!hasUserEditedRef.current && !draftIdRef.current) {
+      const nextTemplate = SPACE_TEMPLATES[nextSpace];
+      setTitle(nextTemplate.title);
+      prevSourceRef.current = nextTemplate.source;
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      setHistoryAvailability({ undo: false, redo: false });
+      setSource(nextTemplate.source);
+      setTags(nextTemplate.tags);
+    } else {
+      hasUserEditedRef.current = true;
+    }
+  };
+
+  const handleAddTutorialStep = () => {
+    const nextStepNum = tutorialPreview.steps.length + 1;
+    insertSnippet(`\n\n## Step ${nextStepNum}: Step Title\n\nDescribe what to implement and why.\n`);
+  };
+
   const handlePush = async () => {
-    if (!title.trim() || !source.trim()) return;
+    if (title.trim().length < 3) {
+      setPublishError('Title must be at least 3 characters.');
+      return;
+    }
+    if (source.trim().length < 10) {
+      setPublishError('Content must be at least 10 characters.');
+      return;
+    }
+    if (!isAuthenticated && selectedSpace !== 'confessions') {
+      setPublishError('Please sign in to publish outside the anonymous Confessions space.');
+      return;
+    }
 
     setPublishError(null);
     setIsPublishing(true);
-    const formatMap: Record<string, string> = {
+    const formatMap: Record<StudioSpace, string> = {
       'dev-logs': 'dev_log',
-      'articles': 'article',
-      'tutorials': 'tutorial',
-      'confessions': 'confession',
+      articles: 'article',
+      tutorials: 'tutorial',
+      confessions: 'confession',
     };
 
     const currentId = draftIdRef.current || draftId;
@@ -412,7 +757,9 @@ End of Technical RFC • Ready for staging.
       content: source.trim(),
       summary: source.replace(/[#*`>]/g, '').slice(0, 160).trim(),
       format: formatMap[selectedSpace] || 'dev_log',
+      isAnonymous: selectedSpace === 'confessions',
       tags,
+      metadata: buildSpaceMetadata(),
       status: 'published' as const,
       published: true,
     };
@@ -443,7 +790,7 @@ End of Technical RFC • Ready for staging.
     }, 1200);
   };
 
-  if (isLoading || !isAuthenticated) {
+  if (isLoading || (!isAuthenticated && selectedSpace !== 'confessions')) {
     return (
       <main className="page-wrapper">
         <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center' }}>
@@ -532,10 +879,7 @@ End of Technical RFC • Ready for staging.
             <span style={{ fontSize: '0.775rem', color: 'var(--text-muted)' }}>Publishing to</span>
             <select
               value={selectedSpace}
-              onChange={(e) => {
-                hasUserEditedRef.current = true;
-                setSelectedSpace(e.target.value);
-              }}
+              onChange={(e) => handleSpaceChange(parseSpaceParam(e.target.value))}
               className="form-input"
               style={{
                 width: 'auto',
@@ -561,12 +905,13 @@ End of Technical RFC • Ready for staging.
               alignItems: 'center',
               gap: '0.35rem',
               fontSize: '0.775rem',
-              color:
-                saveStatus === 'error'
-                  ? 'var(--accent-rose)'
-                  : saveStatus === 'saving'
-                  ? 'var(--brand-terracotta)'
-                  : 'var(--status-emerald)',
+              color: !isAuthenticated
+                ? 'var(--accent-rose)'
+                : saveStatus === 'error'
+                ? 'var(--accent-rose)'
+                : saveStatus === 'saving'
+                ? 'var(--brand-terracotta)'
+                : 'var(--status-emerald)',
               fontFamily: 'var(--font-mono)'
             }}
           >
@@ -575,16 +920,23 @@ End of Technical RFC • Ready for staging.
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                backgroundColor:
-                  saveStatus === 'error'
-                    ? 'var(--accent-rose)'
-                    : saveStatus === 'saving'
-                    ? 'var(--brand-terracotta)'
-                    : 'var(--status-emerald)',
+                backgroundColor: !isAuthenticated
+                  ? 'var(--accent-rose)'
+                  : saveStatus === 'error'
+                  ? 'var(--accent-rose)'
+                  : saveStatus === 'saving'
+                  ? 'var(--brand-terracotta)'
+                  : 'var(--status-emerald)',
                 display: 'inline-block'
               }}
             />
-            {saveStatus === 'error' ? 'Draft sync error' : saveStatus === 'saving' ? 'Saving draft...' : 'Saved to draft'}
+            {!isAuthenticated
+              ? 'Guest Safe Harbor'
+              : saveStatus === 'error'
+              ? 'Draft sync error'
+              : saveStatus === 'saving'
+              ? 'Saving draft...'
+              : 'Saved to draft'}
           </span>
 
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
@@ -595,27 +947,42 @@ End of Technical RFC • Ready for staging.
         {/* Right: Sync Scroll Toggle, Theme Toggle, & Commit Action */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           
-          {/* My Drafts Button */}
-          <button
-            type="button"
-            onClick={() => setDraftsModalOpen(true)}
-            className="btn btn-secondary btn-sm"
-            style={{
-              borderRadius: 'var(--radius-full)',
-              padding: '0.3rem 0.75rem',
-              fontSize: '0.775rem',
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '0.35rem'
-            }}
-            title="Browse your saved drafts"
-          >
-            <span>My Drafts</span>
-            <span className="badge badge-neutral" style={{ padding: '0.1rem 0.35rem', fontSize: '0.675rem' }}>
-              {draftsList.length}
-            </span>
-          </button>
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={() => setDraftsModalOpen(true)}
+              className="btn btn-secondary btn-sm"
+              style={{
+                borderRadius: 'var(--radius-full)',
+                padding: '0.3rem 0.75rem',
+                fontSize: '0.775rem',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem'
+              }}
+              title="Browse your saved drafts"
+            >
+              <span>My Drafts</span>
+              <span className="badge badge-neutral" style={{ padding: '0.1rem 0.35rem', fontSize: '0.675rem' }}>
+                {draftsList.length}
+              </span>
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              className="btn btn-secondary btn-sm"
+              style={{
+                borderRadius: 'var(--radius-full)',
+                padding: '0.3rem 0.75rem',
+                fontSize: '0.775rem',
+                fontWeight: 600
+              }}
+              title="Sign in to save drafts or publish articles & tutorials"
+            >
+              Sign in
+            </Link>
+          )}
 
           {/* SYNC SCROLL BUTTON (User Toggle) */}
           <button
@@ -772,16 +1139,31 @@ End of Technical RFC • Ready for staging.
       >
         {/* Quick Format Snippet Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexWrap: 'wrap' }}>
-          <button onClick={() => insertSnippet('**', '**')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Bold">B</button>
-          <button onClick={() => insertSnippet('*', '*')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Italic"><em>I</em></button>
-          <button onClick={() => insertSnippet('## ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Section Heading (H2)">H2</button>
-          <button onClick={() => insertSnippet('### ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Sub-section (H3)">H3</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={handleUndo} disabled={!historyAvailability.undo} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.45rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem', opacity: historyAvailability.undo ? 1 : 0.45 }} title="Undo (Ctrl+Z)">↶</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={handleRedo} disabled={!historyAvailability.redo} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.45rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem', opacity: historyAvailability.redo ? 1 : 0.45 }} title="Redo (Ctrl+Y / Ctrl+Shift+Z)">↷</button>
           <span style={{ width: '1px', height: '1.1rem', background: 'var(--border-subtle)', margin: '0 0.2rem' }} />
-          <button onClick={() => insertSnippet('`', '`')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Inline Code">`code`</button>
-          <button onClick={() => insertSnippet('```typescript\n// Code snippet\n', '\n```')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Code Block">&lt;/&gt;</button>
-          <button onClick={() => insertSnippet('```diff\n- old logic\n+ new logic\n', '\n```')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem', color: 'var(--accent-sage)' }} title="Diff Block">+diff-</button>
-          <button onClick={() => insertSnippet('> ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Blockquote">❝</button>
-          <button onClick={() => insertSnippet('- ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Bullet List">• List</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('**', '**')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Bold">B</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('*', '*')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Italic"><em>I</em></button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('## ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Section Heading (H2)">H2</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('### ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Sub-section (H3)">H3</button>
+          <span style={{ width: '1px', height: '1.1rem', background: 'var(--border-subtle)', margin: '0 0.2rem' }} />
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('`', '`')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Inline Code">`code`</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('```typescript\n// Code snippet\n', '\n```')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Code Block">&lt;/&gt;</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('```diff\n- old logic\n+ new logic\n', '\n```')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem', color: 'var(--accent-sage)' }} title="Diff Block">+diff-</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('> ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Blockquote">❝</button>
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insertSnippet('- ')} className="btn btn-secondary btn-sm" style={{ padding: '0.15rem 0.5rem', fontFamily: 'var(--font-mono)', fontSize: '0.775rem' }} title="Bullet List">• List</button>
+          {selectedSpace === 'tutorials' && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleAddTutorialStep}
+              className="btn btn-primary btn-sm"
+              style={{ padding: '0.15rem 0.6rem', fontSize: '0.75rem', borderRadius: 'var(--radius-full)' }}
+              title="Insert new interactive tutorial step (H2 section)"
+            >
+              + Add Tutorial Step
+            </button>
+          )}
         </div>
 
         {/* Section Heading Anchor Jumper (Jumps both sides together) */}
@@ -931,12 +1313,15 @@ End of Technical RFC • Ready for staging.
             ref={editorScrollRef}
             onScroll={handleEditorScroll}
             value={source}
-            onChange={(e) => {
-              hasUserEditedRef.current = true;
-              setSource(e.target.value);
-            }}
+            onChange={handleSourceChange}
             spellCheck={false}
-            placeholder="Write your markdown story here..."
+            placeholder={
+              selectedSpace === 'tutorials'
+                ? 'Write intro prerequisites, then add each interactive step as "## Step 1: Title"...'
+                : selectedSpace === 'confessions'
+                ? 'Share your anonymous production story, reflection, or lesson learned in Markdown...'
+                : 'Write your markdown story here...'
+            }
             style={{
               flex: 1,
               width: '100%',
@@ -953,6 +1338,106 @@ End of Technical RFC • Ready for staging.
               scrollbarGutter: 'stable'
             }}
           />
+
+          {/* Space-Specific Configuration Bar (Tutorials / Confessions) */}
+          {selectedSpace === 'tutorials' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                padding: '0.5rem 1.25rem',
+                backgroundColor: 'var(--bg-subtle)',
+                borderTop: '1px solid var(--border-subtle)',
+                flexWrap: 'wrap',
+                fontSize: '0.775rem',
+              }}
+            >
+              <span className="badge badge-tutorial" style={{ fontSize: '0.7rem' }}>
+                {tutorialPreview.steps.length} {tutorialPreview.steps.length === 1 ? 'Step' : 'Steps'} Detected
+              </span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-secondary)' }}>
+                <span>Level:</span>
+                <select
+                  value={tutorialLevel}
+                  onChange={(e) => {
+                    hasUserEditedRef.current = true;
+                    setTutorialLevel(e.target.value as TutorialLevel);
+                  }}
+                  className="form-input"
+                  style={{ width: 'auto', padding: '0.15rem 0.45rem', fontSize: '0.75rem' }}
+                >
+                  <option value="Beginner">Beginner</option>
+                  <option value="Intermediate">Intermediate</option>
+                  <option value="Advanced">Advanced</option>
+                </select>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-secondary)' }}>
+                <span>Duration:</span>
+                <input
+                  type="text"
+                  value={tutorialDuration}
+                  onChange={(e) => {
+                    hasUserEditedRef.current = true;
+                    setTutorialDuration(e.target.value);
+                  }}
+                  placeholder="e.g. 25 mins"
+                  className="form-input"
+                  style={{ width: '95px', padding: '0.15rem 0.45rem', fontSize: '0.75rem' }}
+                />
+              </label>
+            </div>
+          )}
+
+          {selectedSpace === 'confessions' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                padding: '0.5rem 1.25rem',
+                backgroundColor: 'rgba(244, 63, 94, 0.06)',
+                borderTop: '1px solid var(--border-subtle)',
+                flexWrap: 'wrap',
+                fontSize: '0.775rem',
+              }}
+            >
+              <span className="badge badge-confession" style={{ fontSize: '0.7rem' }}>
+                Safe Harbor • Anonymous
+              </span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-secondary)' }}>
+                <span>Category:</span>
+                <select
+                  value={confessionCategory}
+                  onChange={(e) => {
+                    hasUserEditedRef.current = true;
+                    setConfessionCategory(e.target.value as ConfessionCategory);
+                  }}
+                  className="form-input"
+                  style={{ width: 'auto', padding: '0.15rem 0.45rem', fontSize: '0.75rem' }}
+                >
+                  <option value="incidents">Incidents &amp; Production</option>
+                  <option value="imposter">Imposter Syndrome</option>
+                  <option value="career">Career &amp; Team</option>
+                  <option value="latenight">Late Night Regrets</option>
+                </select>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-secondary)' }}>
+                <span>Pseudonym:</span>
+                <input
+                  type="text"
+                  value={confessionAlias}
+                  onChange={(e) => {
+                    hasUserEditedRef.current = true;
+                    setConfessionAlias(e.target.value);
+                  }}
+                  placeholder="Anonymous Developer"
+                  className="form-input"
+                  style={{ width: '165px', padding: '0.15rem 0.45rem', fontSize: '0.75rem' }}
+                />
+              </label>
+            </div>
+          )}
 
           {/* Editor Status Strip */}
           <div
@@ -987,9 +1472,28 @@ End of Technical RFC • Ready for staging.
           }}
         >
           <div style={{ maxWidth: '680px', margin: '0 auto' }}>
-            <span className="badge badge-dev" style={{ marginBottom: '0.5rem' }}>
-              {selectedSpace.toUpperCase()}
-            </span>
+            {selectedSpace === 'confessions' ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span>🦊</span>
+                  <strong style={{ fontSize: '0.85rem', color: 'var(--text-main)' }}>
+                    {confessionAlias.trim() || 'Anonymous Developer'}
+                  </strong>
+                  <span className="text-muted" style={{ fontSize: '0.8rem' }}>• Safe Harbor Preview</span>
+                </div>
+                <span className="badge badge-confession">{CONFESSION_CATEGORY_LABELS[confessionCategory]}</span>
+              </div>
+            ) : selectedSpace === 'tutorials' ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                <span className="badge badge-tutorial">TUTORIAL TRACK • {tutorialLevel}</span>
+                <span className="badge badge-neutral">⏱️ {tutorialDuration || `${readTimeMins} mins`}</span>
+                <span className="badge badge-neutral">{tutorialPreview.steps.length} Steps</span>
+              </div>
+            ) : (
+              <span className="badge badge-dev" style={{ marginBottom: '0.5rem' }}>
+                {selectedSpace.toUpperCase()}
+              </span>
+            )}
             <h1
               style={{
                 fontFamily: 'var(--font-display)',
@@ -1003,10 +1507,47 @@ End of Technical RFC • Ready for staging.
               {title}
             </h1>
 
-            {/* Formatted Markdown Prose */}
-            <div className="prose">
-              <MarkdownRenderer content={source} headingIdMode="index" showCopyButton />
-            </div>
+            {/* Formatted Live Preview */}
+            {selectedSpace === 'tutorials' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+                {tutorialPreview.introText && (
+                  <div className="card" style={{ padding: 'var(--space-5)', borderLeft: '4px solid var(--accent-sage)' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '0.4rem', color: 'var(--text-main)' }}>
+                      Overview &amp; Prerequisites
+                    </div>
+                    <div className="prose">
+                      <MarkdownRenderer content={tutorialPreview.introText} headingIdMode="index" showCopyButton />
+                    </div>
+                  </div>
+                )}
+                {tutorialPreview.steps.length === 0 ? (
+                  <div className="card" style={{ padding: 'var(--space-5)', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                    Add <code style={{ fontFamily: 'var(--font-mono)' }}>## Step 1: ...</code> headings in the editor to split this tutorial into interactive step cards.
+                  </div>
+                ) : (
+                  tutorialPreview.steps.map((step) => (
+                    <section key={step.num} className="card" style={{ padding: 'var(--space-5)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span className="badge badge-tutorial">Step {step.num < 10 ? `0${step.num}` : step.num}</span>
+                        <span className="text-muted" style={{ fontSize: '0.75rem' }}>Interactive step card</span>
+                      </div>
+                      <h2 id={`heading-${step.num - 1}`} style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0.65rem 0' }}>
+                        {step.title}
+                      </h2>
+                      {step.body && (
+                        <div className="prose">
+                          <MarkdownRenderer content={step.body} headingIdMode="index" showCopyButton />
+                        </div>
+                      )}
+                    </section>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="prose">
+                <MarkdownRenderer content={source} headingIdMode="index" showCopyButton />
+              </div>
+            )}
           </div>
         </div>
 

@@ -39,16 +39,19 @@ export class MockPostRepository implements IPostRepository {
     return this.posts.get(id) || null;
   }
 
+  private buildMockAuthor(p: Post): PostWithAuthor['author'] {
+    if (p.isAnonymous || !p.authorId) {
+      return { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null };
+    }
+    return { id: p.authorId, username: 'Author', name: 'Author Name', avatarUrl: null };
+  }
+
   public async findBySlug(slug: string): Promise<PostWithAuthor | null> {
     for (const p of this.posts.values()) {
       if (p.slug === slug && p.published) {
-        const author = p.isAnonymous
-          ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-          : { id: p.authorId, username: 'Author', name: 'Author Name', avatarUrl: null };
-
         return {
           ...p,
-          author,
+          author: this.buildMockAuthor(p),
         };
       }
     }
@@ -70,16 +73,10 @@ export class MockPostRepository implements IPostRepository {
       items = items.filter((p) => p.tags && p.tags.some((t) => t.toLowerCase() === query.tag?.toLowerCase()));
     }
 
-    const mapped = items.map((p) => {
-      const author = p.isAnonymous
-        ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-        : { id: p.authorId, username: 'Author', name: 'Author Name', avatarUrl: null };
-
-      return {
-        ...p,
-        author,
-      };
-    });
+    const mapped = items.map((p) => ({
+      ...p,
+      author: this.buildMockAuthor(p),
+    }));
 
     return { items: mapped, hasMore: false, nextCursor: null };
   }
@@ -103,13 +100,9 @@ export class MockPostRepository implements IPostRepository {
     const randomIndex = Math.floor(Math.random() * items.length);
     const p = items[randomIndex];
 
-    const author = p.isAnonymous
-      ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-      : { id: p.authorId, username: 'Author', name: 'Author Name', avatarUrl: null };
-
     return {
       ...p,
-      author,
+      author: this.buildMockAuthor(p),
     };
   }
 

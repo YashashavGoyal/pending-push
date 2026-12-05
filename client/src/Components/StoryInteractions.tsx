@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { clapPost, toggleBookmark } from '@/lib/api';
+import React, { useState, useEffect, useRef } from 'react';
+import { clapPost, toggleBookmark, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { useLocalStorageValue, setLocalStorageValue } from '@/lib/storage-store';
 
 interface StoryInteractionsProps {
   postId: string;
@@ -17,29 +16,24 @@ interface StoryInteractionsProps {
 export default function StoryInteractions({
   postId,
   initialRelates,
-  slug,
   showShare = true,
   layout = 'bar',
 }: StoryInteractionsProps) {
-  const { token, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated } = useAuth();
+  const hydrationKey = `${user?.id || 'guest'}:${postId}`;
 
-  const clapsKey = `claps_${postId}`;
-  const rawClaps = useLocalStorageValue(clapsKey, '0');
-  const rawBookmarks = useLocalStorageValue('my_bookmarks', '[]');
+  const [interactionState, setInteractionState] = useState<{
+    key: string;
+    userClaps: number;
+    bookmarked: boolean;
+  }>({
+    key: hydrationKey,
+    userClaps: 0,
+    bookmarked: false,
+  });
 
-  const userClaps = useMemo(() => {
-    const parsed = parseInt(rawClaps || '0', 10);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }, [rawClaps]);
-
-  const isBookmarked = useMemo(() => {
-    try {
-      const bookmarks: string[] = JSON.parse(rawBookmarks || '[]');
-      return Array.isArray(bookmarks) && (bookmarks.includes(postId) || Boolean(slug && bookmarks.includes(slug)));
-    } catch {
-      return false;
-    }
-  }, [rawBookmarks, postId, slug]);
+  const activeUserClaps = interactionState.key === hydrationKey ? interactionState.userClaps : 0;
+  const activeBookmarked = interactionState.key === hydrationKey ? interactionState.bookmarked : false;
 
   const [relatesState, setRelatesState] = useState<{ postId: string; count: number }>({
     postId,
@@ -66,6 +60,25 @@ export default function StoryInteractions({
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated || !token) return;
+    let active = true;
+    fetchInteractionStatus([postId], undefined, token).then((status) => {
+      if (!active || !status) return;
+      setInteractionState({
+        key: hydrationKey,
+        userClaps: status.clapsByPostId[postId] || 0,
+        bookmarked: status.bookmarkedPostIds.includes(postId),
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, token, postId, hydrationKey]);
+
+  const userClaps = activeUserClaps;
+  const isBookmarked = activeBookmarked;
+
   // Handle clapping
   const handleClap = async () => {
     if (!isAuthenticated) {
@@ -79,7 +92,11 @@ export default function StoryInteractions({
     const prevRelates = relates;
     const nextUserClaps = userClaps + 1;
 
-    setLocalStorageValue(clapsKey, String(nextUserClaps));
+    setInteractionState({
+      key: hydrationKey,
+      userClaps: nextUserClaps,
+      bookmarked: activeBookmarked,
+    });
     setRelatesState({ postId, count: prevRelates + 1 });
     setBurstCount(nextUserClaps);
     if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
@@ -88,12 +105,20 @@ export default function StoryInteractions({
     const res = await clapPost(postId, 1, token);
     if (res.success) {
       const serverUserClaps = res.userClaps ?? nextUserClaps;
-      setLocalStorageValue(clapsKey, String(serverUserClaps));
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: serverUserClaps,
+        bookmarked: prev.key === hydrationKey ? prev.bookmarked : activeBookmarked,
+      }));
       if (typeof res.totalClaps === 'number') {
         setRelatesState({ postId, count: res.totalClaps });
       }
     } else {
-      setLocalStorageValue(clapsKey, String(prevUserClaps));
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: prevUserClaps,
+        bookmarked: prev.key === hydrationKey ? prev.bookmarked : activeBookmarked,
+      }));
       setRelatesState({ postId, count: prevRelates });
       setActionError(res.message || 'Unable to save clap.');
     }
@@ -107,27 +132,26 @@ export default function StoryInteractions({
     }
 
     setActionError(null);
-    let current: string[] = [];
-    try {
-      const parsed = JSON.parse(rawBookmarks || '[]');
-      if (Array.isArray(parsed)) current = parsed;
-    } catch {}
-
-    const prevRaw = JSON.stringify(current);
-    const optimisticBookmarked = !isBookmarked;
-    const optimisticList = optimisticBookmarked
-      ? Array.from(new Set([...current, postId]))
-      : current.filter(id => id !== postId && id !== slug);
-    setLocalStorageValue('my_bookmarks', JSON.stringify(optimisticList));
+    const prevState = isBookmarked;
+    setInteractionState((prev) => ({
+      key: hydrationKey,
+      userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
+      bookmarked: !prevState,
+    }));
 
     const res = await toggleBookmark(postId, token);
     if (res.success) {
-      const confirmedList = res.bookmarked
-        ? Array.from(new Set([...current, postId]))
-        : current.filter(id => id !== postId && id !== slug);
-      setLocalStorageValue('my_bookmarks', JSON.stringify(confirmedList));
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
+        bookmarked: res.bookmarked,
+      }));
     } else {
-      setLocalStorageValue('my_bookmarks', prevRaw);
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
+        bookmarked: prevState,
+      }));
       setActionError(res.message || 'Unable to update bookmark.');
     }
   };

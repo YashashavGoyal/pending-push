@@ -77,7 +77,7 @@ export interface Post {
   viewsCount: number;
   clapsCount: number;
   commentsCount?: number;
-  authorId: string;
+  authorId: string | null;
   tags?: string[];
   config?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
@@ -188,7 +188,7 @@ export interface CommentAuthor {
 export interface CommentItem {
   id: string;
   postId: string;
-  authorId: string;
+  authorId: string | null;
   parentId?: string | null;
   content: string;
   author?: CommentAuthor;

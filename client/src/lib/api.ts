@@ -71,8 +71,17 @@ export function normalizePost(p: any): Post {
       ? new Date(p.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
       : 'Recently',
     tags: Array.isArray(p.tags) ? p.tags : [],
-    thumbnail: p.thumbnail || (p.metadata?.thumbnail ? p.metadata.thumbnail : undefined)
+    thumbnail: p.thumbnail || (p.metadata?.thumbnail ? p.metadata.thumbnail : undefined),
+    metadata: p.metadata || {},
   };
+}
+
+function extractPostContent(p: any): string {
+  if (typeof p.content === 'string') return p.content;
+  if (typeof p.content === 'object' && p.content !== null && 'body' in p.content) {
+    return String(p.content.body);
+  }
+  return p.contentText || '';
 }
 
 export function normalizeConfession(p: any): Confession {
@@ -85,14 +94,16 @@ export function normalizeConfession(p: any): Confession {
 
   const cat = (p.metadata?.confessionCategory || p.category || 'incidents') as Confession['category'];
   const validCat: Confession['category'] = ['incidents', 'imposter', 'career', 'latenight'].includes(cat) ? cat : 'incidents';
+  const body = extractPostContent(p) || p.summary || p.message || '';
 
   return {
     id: p.id,
+    title: p.title || undefined,
     alias: p.metadata?.alias || p.author?.name || p.alias || 'Anonymous Developer',
     avatarIcon: p.metadata?.avatarIcon || p.avatarIcon || 'fox',
     category: validCat,
     categoryLabel: categoryLabels[validCat] || 'Production Confession',
-    message: typeof p.content === 'string' ? p.content : (p.summary || p.message || ''),
+    message: body,
     timeAgo: p.publishedAt
       ? new Date(p.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
       : 'Recently',
@@ -103,18 +114,20 @@ export function normalizeConfession(p: any): Confession {
 
 export function normalizeTutorial(p: any): TutorialTrack {
   const meta = p.metadata || {};
-  let contentText = '';
-  if (typeof p.content === 'string') {
-    contentText = p.content;
-  } else if (typeof p.content === 'object' && p.content !== null && 'body' in p.content) {
-    contentText = String(p.content.body);
-  } else {
-    contentText = p.contentText || '';
-  }
+  const contentText = extractPostContent(p);
 
-  const headingCount = contentText
-    ? contentText.split('\n').filter((l: string) => l.startsWith('## ')).length
-    : 0;
+  let headingCount = 0;
+  let inFence = false;
+  for (const rawLine of contentText.replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith('```')) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence && trimmed.startsWith('## ')) {
+      headingCount++;
+    }
+  }
 
   return {
     id: p.id,
@@ -123,9 +136,9 @@ export function normalizeTutorial(p: any): TutorialTrack {
     description: p.summary || '',
     level: meta.level || 'Intermediate',
     duration: meta.duration || `${p.readingTimeMinutes || 15} mins`,
-    totalSteps: meta.totalSteps || (headingCount > 0 ? headingCount : 4),
+    totalSteps: meta.totalSteps || (headingCount > 0 ? headingCount : 1),
     completedSteps: meta.completedSteps || 0,
-    status: meta.status || 'started',
+    status: meta.status || 'saved',
     tags: Array.isArray(p.tags) ? p.tags : ['Engineering'],
     lastPracticed:
       meta.lastPracticed ||
@@ -527,6 +540,51 @@ export async function toggleBookmark(
     return { success: true, bookmarked: Boolean(data.bookmarked) };
   } catch (err: any) {
     return { success: false, bookmarked: false, message: err?.message };
+  }
+}
+
+export interface UserInteractionsStatus {
+  clapsByPostId: Record<string, number>;
+  bookmarkedPostIds: string[];
+  followingAuthor?: boolean;
+}
+
+export async function fetchInteractionStatus(
+  postIds: string[],
+  authorId?: string | null,
+  token?: string | null
+): Promise<UserInteractionsStatus | null> {
+  if (!token && typeof window !== 'undefined' && !localStorage.getItem('token')) {
+    return null;
+  }
+  const cleanPostIds = postIds.filter((id) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)
+  );
+  if (cleanPostIds.length === 0 && !authorId) {
+    return null;
+  }
+
+  try {
+    const query = new URLSearchParams();
+    if (cleanPostIds.length > 0) {
+      query.set('postIds', cleanPostIds.slice(0, 50).join(','));
+    }
+    if (authorId) {
+      query.set('authorId', authorId);
+    }
+    const res = await fetch(`${API_BASE}/api/interactions/status?${query.toString()}`, {
+      ...getFetchOptions(token, false),
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    return {
+      clapsByPostId: data.clapsByPostId || {},
+      bookmarkedPostIds: Array.isArray(data.bookmarkedPostIds) ? data.bookmarkedPostIds : [],
+      ...(typeof data.followingAuthor === 'boolean' ? { followingAuthor: data.followingAuthor } : {}),
+    };
+  } catch {
+    return null;
   }
 }
 

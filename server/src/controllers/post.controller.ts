@@ -8,12 +8,13 @@ export class PostController {
   constructor(private readonly postService: PostService) {}
 
   public create = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const userId = request.userId;
-    if (!userId) {
-      throw new UnauthorizedError('Unauthorized');
+    const userId = request.userId ?? null;
+    const body = request.body as CreatePostInput;
+
+    if (!userId && body.format !== 'confession') {
+      throw new UnauthorizedError('Authentication required to publish in this space');
     }
 
-    const body = request.body as CreatePostInput;
     const post = await this.postService.createPost(userId, body);
     reply.status(201).send({
       success: true,

@@ -6,6 +6,7 @@ import { Post } from '@/lib/types';
 import StoryInteractions from '@/Components/StoryInteractions';
 import StoryComments from '@/Components/StoryComments';
 import MarkdownRenderer from '@/Components/MarkdownRenderer';
+import { useAuth } from '@/lib/auth-context';
 import { useLocalStorageValue, setLocalStorageValue } from '@/lib/storage-store';
 
 interface TutorialRunnerClientProps {
@@ -13,7 +14,8 @@ interface TutorialRunnerClientProps {
 }
 
 export default function TutorialRunnerClient({ post }: TutorialRunnerClientProps) {
-  const storageKey = `tutorial_progress_${post.id}`;
+  const { user } = useAuth();
+  const storageKey = `tutorial_progress_${user?.id || 'guest'}_${post.id}`;
   const rawSavedSteps = useLocalStorageValue(storageKey, '[]');
 
   const completedSteps = useMemo<number[]>(() => {

@@ -2,13 +2,25 @@ import { FastifyInstance } from 'fastify';
 import { InteractionController } from '../controllers/interaction.controller.js';
 import { authPreHandler, optionalAuthPreHandler } from '../middleware/auth.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
-import { clapSchema, createCommentSchema } from '../validators/interaction.validator.js';
+import { clapSchema, createCommentSchema, interactionStatusQuerySchema } from '../validators/interaction.validator.js';
 import { uuidIdParamSchema, paginationQuerySchema } from '../validators/post.validator.js';
 
 export const registerInteractionRoutes = (
   fastify: FastifyInstance,
   controller: InteractionController
 ): void => {
+  fastify.get(
+    '/interactions/status',
+    {
+      preHandler: [authPreHandler, validateQuery(interactionStatusQuerySchema)],
+      schema: {
+        description: 'Get per-user claps, bookmark, and follow state for posts/author',
+        tags: ['Interactions & Social'],
+      },
+    },
+    controller.getInteractionsStatus
+  );
+
   // Claps
   fastify.post(
     '/posts/:id/clap',

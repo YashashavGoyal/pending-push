@@ -130,6 +130,7 @@ export default function RandomPage() {
               }}
             >
               <StoryInteractions
+                key={currentStory.id}
                 postId={currentStory.id}
                 slug={currentStory.slug}
                 title={currentStory.title}

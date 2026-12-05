@@ -1,4 +1,4 @@
-import { eq, desc, isNull, and, sql, inArray } from 'drizzle-orm';
+import { eq, desc, isNull, and, or, sql, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import { posts, users, tags, postTags, comments } from '../../db/schema/index.js';
 import { IPostRepository, CreatePostData, UpdatePostData, FeedFilterQuery } from '../interfaces/post.repository.interface.js';
@@ -97,18 +97,19 @@ export class PostDrizzleRepository implements IPostRepository {
 
   private buildPostWithAuthor(
     row: typeof posts.$inferSelect,
-    authorRow: { id: string; username: string; name: string; avatarUrl: string | null },
+    authorRow: { id: string | null; username: string | null; name: string | null; avatarUrl: string | null } | null,
     tagsList: string[],
     commentsCount: number
   ): PostWithAuthor {
-    const author = row.isAnonymous
-      ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-      : {
-          id: authorRow.id,
-          username: authorRow.username,
-          name: authorRow.name,
-          avatarUrl: authorRow.avatarUrl,
-        };
+    const author =
+      row.isAnonymous || !authorRow?.id
+        ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
+        : {
+            id: authorRow.id,
+            username: authorRow.username || 'author',
+            name: authorRow.name,
+            avatarUrl: authorRow.avatarUrl,
+          };
 
     return {
       ...this.mapToDomain(row),
@@ -130,13 +131,13 @@ export class PostDrizzleRepository implements IPostRepository {
         },
       })
       .from(posts)
-      .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(users, eq(posts.authorId, users.id))
       .where(
         and(
           eq(posts.slug, slug),
           eq(posts.status, 'published'),
           isNull(posts.deletedAt),
-          isNull(users.deletedAt)
+          or(isNull(posts.authorId), isNull(users.deletedAt))
         )
       )
       .limit(1);
@@ -157,7 +158,7 @@ export class PostDrizzleRepository implements IPostRepository {
     const conditions = [isNull(posts.deletedAt)];
 
     if (!query?.includeUnpublished) {
-      conditions.push(eq(posts.status, 'published'), isNull(users.deletedAt));
+      conditions.push(eq(posts.status, 'published'), or(isNull(posts.authorId), isNull(users.deletedAt))!);
     }
 
     if (query?.format) {
@@ -207,7 +208,7 @@ export class PostDrizzleRepository implements IPostRepository {
         },
       })
       .from(posts)
-      .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(users, eq(posts.authorId, users.id))
       .where(and(...conditions))
       .orderBy(
         ...(query?.includeUnpublished
@@ -307,7 +308,7 @@ export class PostDrizzleRepository implements IPostRepository {
     const conditions = [
       eq(posts.status, 'published'),
       isNull(posts.deletedAt),
-      isNull(users.deletedAt),
+      or(isNull(posts.authorId), isNull(users.deletedAt))!,
     ];
     if (format) {
       conditions.push(eq(posts.format, format));
@@ -316,7 +317,7 @@ export class PostDrizzleRepository implements IPostRepository {
     const [countRow] = await db
       .select({ count: sql<number>`COUNT(*)::int` })
       .from(posts)
-      .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(users, eq(posts.authorId, users.id))
       .where(and(...conditions));
 
     const total = Number(countRow?.count || 0);
@@ -335,7 +336,7 @@ export class PostDrizzleRepository implements IPostRepository {
         },
       })
       .from(posts)
-      .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(users, eq(posts.authorId, users.id))
       .where(and(...conditions))
       .orderBy(desc(posts.publishedAt), desc(posts.id))
       .limit(1)

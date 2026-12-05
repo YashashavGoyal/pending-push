@@ -32,7 +32,7 @@ export default async function ArticlesPage() {
           </div>
 
           <div className="space-actions">
-            <Link href="/studio" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
+            <Link href="/studio?space=articles" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
               <span className="icon icon-sm">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                   <line x1="12" y1="5" x2="12" y2="19" />
