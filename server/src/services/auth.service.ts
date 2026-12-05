@@ -97,17 +97,13 @@ export class AuthService {
       user = await this.userRepository.findByEmail(data.username);
     }
 
-    if (!user) {
-      throw new NotFoundError('User not found');
-    }
-
-    if (user.role !== 'admin') {
-      throw new UnauthorizedError('You are not authorized as an Administrator');
+    if (!user || user.role !== 'admin') {
+      throw new UnauthorizedError('Invalid administrator credentials');
     }
 
     const isMatch = await bcrypt.compare(data.password, user.passwordHash);
     if (!isMatch) {
-      throw new UnauthorizedError('Invalid credentials');
+      throw new UnauthorizedError('Invalid administrator credentials');
     }
 
     const { accessToken, refreshToken } = await this.createSession(user.id, user.role, clientInfo);
@@ -124,7 +120,7 @@ export class AuthService {
 
   /**
    * Refresh Token Rotation (RTR):
-   * Validates refresh token, detects token reuse/theft, and issues new access + refresh tokens.
+   * Validates refresh token, detects rotated/revoked token reuse/theft, and atomically rotates tokens.
    */
   public async refresh(rawRefreshToken: string, clientInfo: ClientDeviceInfo): Promise<RefreshResponse> {
     if (!rawRefreshToken) {
@@ -138,9 +134,8 @@ export class AuthService {
       throw new UnauthorizedError('Invalid or expired refresh token');
     }
 
-    // Token reuse detection (anti-theft)
-    if (session.isRevoked) {
-      // Possible compromise: revoke all sessions for this user!
+    // Token reuse detection (anti-theft): triggers on both revoked sessions and already-rotated tokens
+    if (session.isRevoked || session.tokenHash !== tokenHash) {
       await this.sessionRepository.revokeAllForUser(session.userId);
       throw new UnauthorizedError('Session revoked due to token reuse detection. Please log in again.');
     }
@@ -152,23 +147,30 @@ export class AuthService {
 
     const user = await this.userRepository.findById(session.userId);
     if (!user) {
+      await this.sessionRepository.revokeAllForUser(session.userId);
       throw new UnauthorizedError('User account not found');
     }
 
     // Generate new access token
     const accessToken = this.generateAccessToken({ userId: user.id, role: user.role });
 
-    // Rotate refresh token
+    // Atomic CAS refresh token rotation
     const newRawRefreshToken = this.generateRandomToken();
     const newTokenHash = this.hashToken(newRawRefreshToken);
     const newExpiresAt = this.calculateExpiry(this.REFRESH_TOKEN_DAYS);
 
-    await this.sessionRepository.rotateToken(
+    const rotated = await this.sessionRepository.rotateToken(
       session.id,
+      tokenHash,
       newTokenHash,
       newExpiresAt,
       clientInfo.ipAddress
     );
+
+    if (!rotated) {
+      await this.sessionRepository.revokeAllForUser(session.userId);
+      throw new UnauthorizedError('Session revoked due to token reuse detection. Please log in again.');
+    }
 
     const { passwordHash: _, ...publicProfile } = user;
 

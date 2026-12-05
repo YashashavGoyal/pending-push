@@ -204,5 +204,43 @@ describe('Auth & Session HTTP Endpoints', () => {
       expect(response.headers['x-frame-options']).toBe('SAMEORIGIN');
       expect(response.headers['x-content-type-options']).toBe('nosniff');
     });
+
+    it('should preserve 400 status code for malformed/empty JSON body via errorHandler', async () => {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        headers: {
+          'content-type': 'application/json',
+        },
+        payload: '',
+      });
+
+      expect(response.statusCode).toBe(400);
+      const body = JSON.parse(response.body);
+      expect(body.success).toBe(false);
+    });
+
+    it('should reject non-admin access to GET /api/v1/admin/:id/posts with 403', async () => {
+      const regRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/auth/register',
+        payload: {
+          username: 'regularuser',
+          email: 'regular@example.com',
+          password: 'password123',
+        },
+      });
+      const regBody = JSON.parse(regRes.body);
+
+      const adminPostsRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/${regBody.user.id}/posts`,
+        headers: {
+          authorization: `Bearer ${regBody.accessToken}`,
+        },
+      });
+
+      expect(adminPostsRes.statusCode).toBe(403);
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { eq, desc } from 'drizzle-orm';
+import { eq, desc, sql } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import { contactMessages } from '../../db/schema/index.js';
 import { IContactRepository, CreateContactData } from '../interfaces/contact.repository.interface.js';
@@ -25,13 +25,24 @@ export class ContactDrizzleRepository implements IContactRepository {
   }
 
   public async findAll(pagination?: PaginatedQuery): Promise<PaginatedResult<ContactMessage>> {
-    const limit = pagination?.limit || 50;
+    const limit = Math.min(50, Math.max(1, pagination?.limit || 50));
 
-    const rows = await db
-      .select()
-      .from(contactMessages)
-      .orderBy(desc(contactMessages.createdAt))
-      .limit(limit + 1);
+    let whereClause: ReturnType<typeof sql> | undefined;
+    if (pagination?.cursor) {
+      const [cursorMsg] = await db
+        .select({ createdAt: contactMessages.createdAt, id: contactMessages.id })
+        .from(contactMessages)
+        .where(eq(contactMessages.id, pagination.cursor))
+        .limit(1);
+      if (cursorMsg) {
+        whereClause = sql`(${contactMessages.createdAt}, ${contactMessages.id}) < (${cursorMsg.createdAt}, ${cursorMsg.id})`;
+      }
+    }
+
+    const baseQuery = db.select().from(contactMessages);
+    const rows = whereClause
+      ? await baseQuery.where(whereClause).orderBy(desc(contactMessages.createdAt), desc(contactMessages.id)).limit(limit + 1)
+      : await baseQuery.orderBy(desc(contactMessages.createdAt), desc(contactMessages.id)).limit(limit + 1);
 
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
@@ -47,7 +58,7 @@ export class ContactDrizzleRepository implements IContactRepository {
     return {
       items: mapped,
       hasMore,
-      nextCursor: mapped.length > 0 ? mapped[mapped.length - 1].id : null,
+      nextCursor: hasMore && mapped.length > 0 ? mapped[mapped.length - 1].id : null,
     };
   }
 

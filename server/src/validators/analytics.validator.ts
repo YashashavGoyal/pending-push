@@ -7,7 +7,7 @@ export const updateUserRoleSchema = z.object({
 });
 
 export const userIdParamSchema = z.object({
-  id: z.string().min(1, { message: 'User ID is required' }),
+  id: z.string().uuid({ message: 'User ID must be a valid UUID' }),
 });
 
 export type UpdateUserRoleInput = z.infer<typeof updateUserRoleSchema>;

@@ -16,13 +16,10 @@ export const parseClientDeviceInfo = (request: FastifyRequest): ClientDeviceInfo
   if (device.model) {
     deviceName = `${device.vendor || ''} ${device.model} (${browserName})`.trim();
   }
+  deviceName = deviceName.slice(0, 150);
 
-  // Extract IP (respecting reverse proxies like Cloudflare or Nginx)
-  const forwardedFor = request.headers['x-forwarded-for'];
-  let ipAddress = request.ip || '127.0.0.1';
-  if (forwardedFor) {
-    ipAddress = Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor.split(',')[0].trim();
-  }
+  // Rely on Fastify trustProxy for client IP resolution and bound to varchar(45)
+  const ipAddress = (request.ip || '127.0.0.1').trim().slice(0, 45);
 
   return {
     deviceName,

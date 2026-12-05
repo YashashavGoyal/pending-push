@@ -10,6 +10,8 @@
   --bg-app: #fafafa;                /* Soft, warm eggshell canvas */
   --bg-surface: #ffffff;            /* Pure white elevated cards */
   --bg-subtle: #f4f4f5;             /* Soft neutral container fill */
+  --bg-secondary: #f4f4f5;
+  --bg-tertiary: #e4e4e7;
   --bg-card: #ffffff;
   --bg-card-hover: #ffffff;
   --bg-code: #18181b;               /* Cozy dark zinc for code */
@@ -42,6 +44,9 @@
 
   --accent-blue: #3b82f6;            /* Friendly sky blue */
   --accent-blue-subtle: rgba(59, 130, 246, 0.1);
+
+  --accent-indigo: #4f46e5;          /* Admin security accent */
+  --status-emerald: #10b981;         /* Verified / completion indicator */
 
   /* Typography */
   --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -79,6 +84,7 @@
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
   --shadow-hover: 0 10px 25px -5px rgba(0, 0, 0, 0.07), 0 8px 10px -6px rgba(0, 0, 0, 0.03);
   --shadow-popup: 0 20px 35px -8px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-lg: 0 20px 35px -8px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.05);
 
   --transition-fast: 140ms ease;
   --transition-normal: 220ms ease;
@@ -89,6 +95,8 @@
   --bg-app: #18181b;                /* Cozy warm-zinc 900 */
   --bg-surface: #27272a;            /* Elevated warm card surface */
   --bg-subtle: #202024;             /* Soft container fill */
+  --bg-secondary: #202024;
+  --bg-tertiary: #2e2e34;
   --bg-card: #222226;
   --bg-card-hover: #29292f;
   --bg-code: #121214;
@@ -121,9 +129,33 @@
   --accent-blue: #60a5fa;
   --accent-blue-subtle: rgba(96, 165, 250, 0.15);
 
+  --accent-indigo: #6366f1;
+  --status-emerald: #34d399;
+
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border-card);
   --shadow-hover: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border-strong);
   --shadow-popup: 0 20px 40px -10px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-subtle);
+  --shadow-lg: 0 20px 40px -10px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-subtle);
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
 }
 
 /* Base Reset & Comfortable Body */

@@ -54,6 +54,7 @@ export interface AppDependencies {
 
 export const createApp = async (dependencies?: AppDependencies): Promise<FastifyInstance> => {
   const fastify = Fastify({
+    trustProxy: true,
     logger: {
       level: config.nodeEnv === 'development' ? 'info' : 'warn',
     },
@@ -64,13 +65,20 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
 
   // Security Headers (OWASP Recommended)
   await fastify.register(helmet, {
-    contentSecurityPolicy: false, // Prevents breaking Swagger UI inline scripts & external assets
+    contentSecurityPolicy: false,
     crossOriginResourcePolicy: false,
   });
 
   // CORS
+  const allowedOrigins = Array.from(
+    new Set(
+      config.nodeEnv === 'production'
+        ? [config.clientUrl].filter(Boolean)
+        : [config.clientUrl, 'http://localhost:5173', 'http://localhost:3000'].filter(Boolean)
+    )
+  );
   await fastify.register(cors, {
-    origin: [config.clientUrl, 'http://localhost:5173', 'http://localhost:3000'],
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: true,
   });
@@ -89,46 +97,48 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
     hook: 'onRequest',
   });
 
-  // OpenAPI / Swagger Documentation
-  await fastify.register(swagger, {
-    openapi: {
-      info: {
-        title: 'Pending Push API Documentation',
-        description: 'High-performance REST API powering the Pending Push publishing platform',
-        version: '2.0.0',
-      },
-      servers: [
-        {
-          url: `http://${config.host}:${config.port}`,
-          description: 'Development Server',
+  if (config.nodeEnv !== 'production') {
+    // OpenAPI / Swagger Documentation (non-production)
+    await fastify.register(swagger, {
+      openapi: {
+        info: {
+          title: 'Pending Push API Documentation',
+          description: 'High-performance REST API powering the Pending Push publishing platform',
+          version: '2.0.0',
         },
-      ],
-      components: {
-        securitySchemes: {
-          bearerAuth: {
-            type: 'http',
-            scheme: 'bearer',
-            bearerFormat: 'JWT',
+        servers: [
+          {
+            url: `http://${config.host}:${config.port}`,
+            description: 'Development Server',
+          },
+        ],
+        components: {
+          securitySchemes: {
+            bearerAuth: {
+              type: 'http',
+              scheme: 'bearer',
+              bearerFormat: 'JWT',
+            },
           },
         },
       },
-    },
-  });
+    });
 
-  await fastify.register(swaggerUi, {
-    routePrefix: '/documentation',
-    uiConfig: {
-      docExpansion: 'list',
-      deepLinking: true,
-    },
-  });
+    await fastify.register(swaggerUi, {
+      routePrefix: '/documentation',
+      uiConfig: {
+        docExpansion: 'list',
+        deepLinking: true,
+      },
+    });
+  }
 
   // Health and root check
   fastify.get('/', async (_request: FastifyRequest, reply: FastifyReply) => {
     return reply.status(200).send({
       success: true,
       message: 'Welcome to Pending Push API (Fastify Engine)',
-      docs: '/documentation',
+      ...(config.nodeEnv !== 'production' ? { docs: '/documentation' } : {}),
       status: 'healthy',
       timestamp: new Date().toISOString(),
     });
@@ -151,14 +161,26 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
   const interactionRepository = dependencies?.interactionRepository || new InteractionDrizzleRepository();
   const analyticsRepository = dependencies?.analyticsRepository || new AnalyticsDrizzleRepository();
 
+  fastify.decorate('userRepository', userRepository);
+
   const authService = new AuthService(userRepository, sessionRepository);
   const postService = new PostService(postRepository);
   const contactService = new ContactService(contactRepository);
-  const adminService = new AdminService(userRepository, postRepository, contactRepository, analyticsRepository);
+  const adminService = new AdminService(
+    userRepository,
+    postRepository,
+    contactRepository,
+    analyticsRepository,
+    sessionRepository
+  );
   const userService = new UserService(userRepository);
   const analyticsService = new AnalyticsService(analyticsRepository, userRepository);
   const tagService = new TagService(tagRepository);
   const realtimeService = dependencies?.realtimeService || new RealtimeService();
+
+  fastify.addHook('onClose', async () => {
+    realtimeService.disconnect();
+  });
 
   const authController = new AuthController(authService);
   const postController = new PostController(postService);

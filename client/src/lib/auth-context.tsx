@@ -1,14 +1,17 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { refreshSession, logoutSession } from './api';
 
 export interface User {
+  id?: string;
   name: string;
   username: string;
   email: string;
   role: 'author' | 'admin' | 'user';
   avatar?: string;
-  bio?: string;
+  avatarUrl?: string | null;
+  bio?: string | null;
 }
 
 interface AuthContextType {
@@ -29,57 +32,124 @@ const AuthContext = createContext<AuthContextType>({
   isLoading: true,
 });
 
+function normalizeUserIdentity(u: User): User {
+  return {
+    ...u,
+    avatar: u.avatar || u.avatarUrl || undefined,
+  };
+}
+
+function clearStoredAuth() {
+  try {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user_data');
+    localStorage.removeItem('user_role');
+  } catch {}
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    try {
-      const storedToken = localStorage.getItem('token');
-      const storedUser = localStorage.getItem('user_data');
-      if (storedToken && storedUser) {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser));
-      } else {
-        // Clear any orphan tokens without user identity
-        if (storedToken) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('user_role');
-        }
-        setToken(null);
-        setUser(null);
-      }
-    } catch {
-      // Ignore localStorage errors
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const login = (newToken: string, newUser: User) => {
+  const login = useCallback((newToken: string, newUser: User) => {
+    const normalizedUser = normalizeUserIdentity(newUser);
     setToken(newToken);
-    setUser(newUser);
+    setUser(normalizedUser);
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('token', newToken);
-        localStorage.setItem('user_data', JSON.stringify(newUser));
-        localStorage.setItem('user_role', newUser.role);
+        localStorage.setItem('user_data', JSON.stringify(normalizedUser));
+        localStorage.setItem('user_role', normalizedUser.role);
       } catch {}
     }
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setToken(null);
     setUser(null);
     if (typeof window !== 'undefined') {
-      try {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user_data');
-        localStorage.removeItem('user_role');
-      } catch {}
+      clearStoredAuth();
+      logoutSession().catch(() => {});
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function hydrateAuth() {
+      try {
+        const storedToken = localStorage.getItem('token');
+        const storedUserRaw = localStorage.getItem('user_data');
+
+        if (storedToken && storedUserRaw) {
+          const parsedUser = normalizeUserIdentity(JSON.parse(storedUserRaw));
+          if (active) {
+            setToken(storedToken);
+            setUser(parsedUser);
+          }
+
+          // Check JWT expiry and proactively refresh using HttpOnly cookie if expired or near expiry
+          try {
+            const payloadPart = storedToken.split('.')[1];
+            if (payloadPart) {
+              const decoded = JSON.parse(atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/')));
+              const expiresMs = (decoded.exp || 0) * 1000;
+              if (expiresMs && Date.now() >= expiresMs - 60_000) {
+                const refreshed = await refreshSession();
+                if (active && refreshed.success && refreshed.token && refreshed.user) {
+                  login(refreshed.token, refreshed.user);
+                } else if (active && Date.now() >= expiresMs) {
+                  clearStoredAuth();
+                  setToken(null);
+                  setUser(null);
+                }
+              }
+            }
+          } catch {
+            // Keep session if JWT decode check fails silently
+          }
+        } else {
+          clearStoredAuth();
+          if (active) {
+            setToken(null);
+            setUser(null);
+          }
+        }
+      } catch {
+        // Clear corrupted storage entries
+        clearStoredAuth();
+        if (active) {
+          setToken(null);
+          setUser(null);
+        }
+      } finally {
+        if (active) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    hydrateAuth();
+
+    return () => {
+      active = false;
+    };
+  }, [login]);
+
+  // Proactive background refresh every 12 minutes while authenticated
+  useEffect(() => {
+    if (!token) return;
+
+    const interval = setInterval(async () => {
+      const refreshed = await refreshSession();
+      if (refreshed.success && refreshed.token && refreshed.user) {
+        login(refreshed.token, refreshed.user);
+      }
+    }, 12 * 60 * 1000);
+
+    return () => clearInterval(interval);
+  }, [token, login]);
 
   return (
     <AuthContext.Provider value={{ user, token, login, logout, isAuthenticated: !!token, isLoading }}>

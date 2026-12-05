@@ -22,7 +22,7 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
   ): Promise<Map<string, number>> {
     const activityMap = new Map<string, number>();
 
-    // 1. Published posts
+    // 1. Non-anonymous published posts (prevent anonymous confession timestamp side-channel in public heatmaps)
     const postRows = await db
       .select({
         day: sql<string>`TO_CHAR(${posts.publishedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
@@ -33,6 +33,7 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
         and(
           eq(posts.authorId, userId),
           eq(posts.status, 'published'),
+          eq(posts.isAnonymous, false),
           isNull(posts.deletedAt),
           gte(posts.publishedAt, startDate),
           lte(posts.publishedAt, endDate)
@@ -73,24 +74,25 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
   }
 
   public async getAuthorTelemetry(authorId: string): Promise<AuthorTelemetry> {
-    // 1. Aggregates across posts
+    // 1. Aggregates across posts (bigint SUM casts prevent 32-bit int overflow)
     const [stats] = await db
       .select({
-        totalViews: sql<number>`COALESCE(SUM(${posts.viewsCount}), 0)::int`,
-        totalClaps: sql<number>`COALESCE(SUM(${posts.clapsCount}), 0)::int`,
+        totalViews: sql<string>`COALESCE(SUM(${posts.viewsCount}), 0)::bigint`,
+        totalClaps: sql<string>`COALESCE(SUM(${posts.clapsCount}), 0)::bigint`,
         publishedCount: sql<number>`COUNT(*) FILTER (WHERE ${posts.status} = 'published')::int`,
         draftsCount: sql<number>`COUNT(*) FILTER (WHERE ${posts.status} = 'draft')::int`,
       })
       .from(posts)
       .where(and(eq(posts.authorId, authorId), isNull(posts.deletedAt)));
 
-    // 2. Followers count
+    // 2. Active followers count (excludes soft-deleted users)
     const [followerStats] = await db
       .select({
         count: sql<number>`COUNT(*)::int`,
       })
       .from(follows)
-      .where(eq(follows.followingId, authorId));
+      .innerJoin(users, eq(follows.followerId, users.id))
+      .where(and(eq(follows.followingId, authorId), isNull(users.deletedAt)));
 
     const totalViews = Number(stats?.totalViews || 0);
     const totalClaps = Number(stats?.totalClaps || 0);
@@ -98,10 +100,10 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
     const draftsCount = Number(stats?.draftsCount || 0);
     const totalFollowers = Number(followerStats?.count || 0);
 
-    // Calculated audience retention benchmark
+    // Honest engagement ratio (0 when no views recorded)
     const avgRetentionRate = totalViews > 0
-      ? Math.min(94.5, Math.max(68.0, +(72.0 + (totalClaps / Math.max(totalViews, 1)) * 40).toFixed(1)))
-      : 78.4;
+      ? Math.min(100, +((totalClaps / totalViews) * 100).toFixed(1))
+      : 0;
 
     // 3. Recent stories
     const recent = await db
@@ -156,7 +158,7 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
         publishedPosts: sql<number>`COUNT(*) FILTER (WHERE ${posts.status} = 'published')::int`,
         drafts: sql<number>`COUNT(*) FILTER (WHERE ${posts.status} = 'draft')::int`,
         confessions: sql<number>`COUNT(*) FILTER (WHERE ${posts.format} = 'confession')::int`,
-        totalClaps: sql<number>`COALESCE(SUM(${posts.clapsCount}), 0)::int`,
+        totalClaps: sql<string>`COALESCE(SUM(${posts.clapsCount}), 0)::bigint`,
       })
       .from(posts)
       .where(isNull(posts.deletedAt));
@@ -178,9 +180,21 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
   }
 
   public async getAdminUsers(pagination?: PaginatedQuery): Promise<PaginatedResult<AdminUserItem>> {
-    const limit = pagination?.limit || 20;
+    const limit = Math.min(50, Math.max(1, pagination?.limit || 20));
 
-    const rows = await db
+    let whereClause: ReturnType<typeof sql> | undefined;
+    if (pagination?.cursor) {
+      const [cursorUser] = await db
+        .select({ createdAt: users.createdAt, id: users.id })
+        .from(users)
+        .where(eq(users.id, pagination.cursor))
+        .limit(1);
+      if (cursorUser) {
+        whereClause = sql`(${users.createdAt}, ${users.id}) < (${cursorUser.createdAt}, ${cursorUser.id})`;
+      }
+    }
+
+    const baseQuery = db
       .select({
         id: users.id,
         name: users.name,
@@ -191,9 +205,11 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
         createdAt: users.createdAt,
         postsCount: sql<number>`(SELECT COUNT(*)::int FROM ${posts} WHERE ${posts.authorId} = ${users.id} AND ${isNull(posts.deletedAt)})`,
       })
-      .from(users)
-      .orderBy(desc(users.createdAt))
-      .limit(limit + 1);
+      .from(users);
+
+    const rows = whereClause
+      ? await baseQuery.where(whereClause).orderBy(desc(users.createdAt), desc(users.id)).limit(limit + 1)
+      : await baseQuery.orderBy(desc(users.createdAt), desc(users.id)).limit(limit + 1);
 
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
@@ -212,7 +228,7 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
     return {
       items: mapped,
       hasMore,
-      nextCursor: mapped.length > 0 ? mapped[mapped.length - 1].id : null,
+      nextCursor: hasMore && mapped.length > 0 ? mapped[mapped.length - 1].id : null,
     };
   }
 
@@ -223,7 +239,7 @@ export class AnalyticsDrizzleRepository implements IAnalyticsRepository {
     const [updated] = await db
       .update(users)
       .set({ role, updatedAt: new Date() })
-      .where(eq(users.id, userId))
+      .where(and(eq(users.id, userId), isNull(users.deletedAt)))
       .returning();
 
     if (!updated) return null;

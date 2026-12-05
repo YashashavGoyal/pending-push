@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { fetchActiveSessions, revokeSession, revokeOtherSessions, DeviceSession, updateUserProfile, fetchUserProfile } from '@/lib/api';
+
+const DEFAULT_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80';
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -12,17 +14,39 @@ export default function SettingsPage() {
 
   const [activeTab, setActiveTab] = useState<'profile' | 'sessions'>('profile');
 
-  // Profile Form state
-  const [name, setName] = useState(user?.name || '');
-  const [handle, setHandle] = useState(user?.username || '');
-  const [email, setEmail] = useState(user?.email || '');
-  const [bio, setBio] = useState(user?.bio || '');
+  // Profile Form state (tracks only dirty overrides on top of loaded user/profile)
+  const [draftName, setDraftName] = useState<string | null>(null);
+  const [draftAvatarUrl, setDraftAvatarUrl] = useState<string | null>(null);
+  const [draftBio, setDraftBio] = useState<string | null>(null);
+  const [loadedBio, setLoadedBio] = useState<string | undefined>(undefined);
+  const [loadedAvatarUrl, setLoadedAvatarUrl] = useState<string | undefined>(undefined);
+  const name = draftName ?? user?.name ?? '';
+  const avatarUrl = draftAvatarUrl ?? loadedAvatarUrl ?? user?.avatarUrl ?? user?.avatar ?? '';
+  const bio = draftBio ?? loadedBio ?? user?.bio ?? '';
+  const setName = (val: string) => setDraftName(val);
+  const setAvatarUrl = (val: string) => setDraftAvatarUrl(val);
+  const setBio = (val: string) => setDraftBio(val);
+
   const [isSaved, setIsSaved] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   // Sessions state
   const [sessions, setSessions] = useState<DeviceSession[]>([]);
-  const [loadingSessions, setLoadingSessions] = useState(true);
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const loadingSessions = activeTab === 'sessions' && !sessionsLoaded;
   const [sessionsMsg, setSessionsMsg] = useState<string | null>(null);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+      if (sessionTimerRef.current) clearTimeout(sessionTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -31,58 +55,115 @@ export default function SettingsPage() {
   }, [isLoading, isAuthenticated, router]);
 
   useEffect(() => {
-    if (user) {
-      setName(user.name);
-      setHandle(user.username);
-      setEmail(user.email);
-      if (user.bio) setBio(user.bio);
-      fetchUserProfile(user.username, token).then(prof => {
-        if (prof?.bio) setBio(prof.bio);
-      });
-    }
-  }, [user, token]);
+    if (!user?.username) return;
+    let cancelled = false;
+    fetchUserProfile(user.username, token).then(prof => {
+      if (cancelled || !prof) return;
+      if (prof.bio !== undefined) setLoadedBio(prof.bio || '');
+      if (prof.avatarUrl !== undefined) setLoadedAvatarUrl(prof.avatarUrl || '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.username, token]);
 
   useEffect(() => {
-    if (activeTab === 'sessions') {
-      setLoadingSessions(true);
-      fetchActiveSessions(token).then(data => {
-        setSessions(data);
-        setLoadingSessions(false);
-      });
-    }
+    if (activeTab !== 'sessions') return;
+    let cancelled = false;
+    fetchActiveSessions(token).then(data => {
+      if (cancelled) return;
+      setSessions(data);
+      setSessionsLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, token]);
+
+  const scheduleSavedBanner = () => {
+    setIsSaved(true);
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = setTimeout(() => setIsSaved(false), 3000);
+  };
+
+  const scheduleSessionsMsg = (msg: string) => {
+    setSessionsMsg(msg);
+    if (sessionTimerRef.current) clearTimeout(sessionTimerRef.current);
+    sessionTimerRef.current = setTimeout(() => setSessionsMsg(null), 3000);
+  };
 
   const handleSubmitProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (user && token) {
-      await updateUserProfile({
+    if (!user || !token) return;
+
+    setProfileError('');
+    setIsSaved(false);
+    setSavingProfile(true);
+
+    const trimmedAvatar = avatarUrl.trim();
+    const res = await updateUserProfile(
+      {
         name: name.trim(),
-        bio: bio.trim() || null
-      }, token);
-      login(token, {
-        ...user,
-        name: name.trim(),
-        username: handle.trim(),
-        email: email.trim(),
-        bio: bio.trim()
-      });
+        bio: bio.trim() || null,
+        avatarUrl: trimmedAvatar || null,
+      },
+      token
+    );
+
+    setSavingProfile(false);
+
+    if (!res.success) {
+      setProfileError(res.message || 'Failed to update profile.');
+      return;
     }
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+
+    login(token, {
+      ...user,
+      name: res.profile?.name || name.trim(),
+      bio: res.profile?.bio ?? (bio.trim() || undefined),
+      avatar: res.profile?.avatarUrl ?? (trimmedAvatar || undefined),
+      avatarUrl: res.profile?.avatarUrl ?? (trimmedAvatar || null),
+    });
+    scheduleSavedBanner();
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!user || !token) return;
+    setProfileError('');
+    setAvatarUrl('');
+    const res = await updateUserProfile({ avatarUrl: null }, token);
+    if (!res.success) {
+      setProfileError(res.message || 'Failed to remove avatar.');
+      return;
+    }
+    login(token, {
+      ...user,
+      avatar: undefined,
+      avatarUrl: null,
+    });
+    scheduleSavedBanner();
   };
 
   const handleRevokeSingle = async (sessionId: string) => {
-    await revokeSession(sessionId, token);
+    setSessionsError(null);
+    const ok = await revokeSession(sessionId, token);
+    if (!ok) {
+      setSessionsError('Failed to revoke session. Please try again.');
+      return;
+    }
     setSessions(prev => prev.filter(s => s.id !== sessionId));
-    setSessionsMsg('Device session revoked successfully.');
-    setTimeout(() => setSessionsMsg(null), 3000);
+    scheduleSessionsMsg('Device session revoked successfully.');
   };
 
   const handleRevokeOthers = async () => {
-    await revokeOtherSessions(token);
+    setSessionsError(null);
+    const ok = await revokeOtherSessions(token);
+    if (!ok) {
+      setSessionsError('Failed to revoke other device sessions.');
+      return;
+    }
     setSessions(prev => prev.filter(s => s.isCurrent));
-    setSessionsMsg('Logged out from all other remote device sessions.');
-    setTimeout(() => setSessionsMsg(null), 3000);
+    scheduleSessionsMsg('Logged out from all other remote device sessions.');
   };
 
   if (isLoading || !isAuthenticated) {
@@ -113,7 +194,11 @@ export default function SettingsPage() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('sessions')}
+              onClick={() => {
+                setSessionsLoaded(false);
+                setSessionsError(null);
+                setActiveTab('sessions');
+              }}
               className={`settings-tab-link ${activeTab === 'sessions' ? 'active' : ''}`}
               style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer' }}
             >
@@ -130,18 +215,49 @@ export default function SettingsPage() {
                 Profile &amp; Visibility Settings
               </h1>
 
-              {/* Avatar Upload */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', marginBottom: 'var(--space-6)', paddingBottom: 'var(--space-5)', borderBottom: '1px solid var(--border-subtle)' }}>
+              {/* Avatar & URL Control */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', marginBottom: 'var(--space-6)', paddingBottom: 'var(--space-5)', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
                 <img
                   style={{ width: '4.5rem', height: '4.5rem', borderRadius: '999px', objectFit: 'cover', border: '2px solid var(--border-subtle)' }}
-                  src={user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                  src={avatarUrl || DEFAULT_AVATAR}
                   alt={user?.name || 'User Profile'}
                 />
-                <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-                  <button type="button" className="btn btn-secondary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>Upload Photo</button>
-                  <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--accent-rose)' }}>Remove</button>
+                <div style={{ flex: 1, minWidth: '220px', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  <label className="form-label" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600 }}>
+                    Avatar Image URL (https://)
+                  </label>
+                  <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="url"
+                      value={avatarUrl}
+                      onChange={(e) => setAvatarUrl(e.target.value)}
+                      placeholder="https://example.com/avatar.jpg"
+                      className="form-input"
+                      style={{ flex: 1, minWidth: '180px' }}
+                    />
+                    <button type="button" onClick={handleRemoveAvatar} className="btn btn-ghost btn-sm" style={{ color: 'var(--accent-rose)' }}>
+                      Remove
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {profileError && (
+                <div
+                  role="alert"
+                  style={{
+                    backgroundColor: 'rgba(225, 29, 72, 0.1)',
+                    border: '1px solid rgba(225, 29, 72, 0.25)',
+                    color: 'var(--accent-rose)',
+                    padding: '0.65rem 0.85rem',
+                    borderRadius: 'var(--radius-md)',
+                    fontSize: '0.85rem',
+                    marginBottom: 'var(--space-4)',
+                  }}
+                >
+                  {profileError}
+                </div>
+              )}
 
               <form onSubmit={handleSubmitProfile}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
@@ -152,27 +268,30 @@ export default function SettingsPage() {
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       className="form-input"
+                      required
                     />
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>Handle</label>
+                    <label className="form-label" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>Handle (read-only)</label>
                     <input
                       type="text"
-                      value={handle}
-                      onChange={(e) => setHandle(e.target.value)}
+                      value={user?.username || ''}
+                      readOnly
                       className="form-input"
+                      style={{ opacity: 0.75, cursor: 'not-allowed' }}
                     />
                   </div>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 'var(--space-4)' }}>
-                  <label className="form-label" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>Email Address</label>
+                  <label className="form-label" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>Email Address (read-only)</label>
                   <input
                     type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    value={user?.email || ''}
+                    readOnly
                     className="form-input"
+                    style={{ opacity: 0.75, cursor: 'not-allowed' }}
                   />
                 </div>
 
@@ -195,10 +314,11 @@ export default function SettingsPage() {
                   )}
                   <button
                     type="submit"
+                    disabled={savingProfile}
                     className="btn btn-primary btn-sm"
                     style={{ borderRadius: 'var(--radius-full)' }}
                   >
-                    Save Profile Changes
+                    {savingProfile ? 'Saving...' : 'Save Profile Changes'}
                   </button>
                 </div>
               </form>
@@ -232,6 +352,12 @@ export default function SettingsPage() {
               {sessionsMsg && (
                 <div style={{ backgroundColor: 'rgba(16, 185, 129, 0.1)', color: 'var(--status-emerald)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', marginBottom: 'var(--space-4)' }}>
                   ✓ {sessionsMsg}
+                </div>
+              )}
+
+              {sessionsError && (
+                <div role="alert" style={{ backgroundColor: 'rgba(225, 29, 72, 0.1)', color: 'var(--accent-rose)', padding: '0.65rem 0.85rem', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', marginBottom: 'var(--space-4)' }}>
+                  {sessionsError}
                 </div>
               )}
 
@@ -269,7 +395,7 @@ export default function SettingsPage() {
                             color: session.isCurrent ? 'var(--brand-terracotta)' : 'var(--text-muted)'
                           }}
                         >
-                          {session.deviceType === 'Mobile' ? (
+                          {session.deviceType === 'mobile' ? (
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" style={{ width: '1.25rem', height: '1.25rem' }}>
                               <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
                               <path d="M12 18h.01" />

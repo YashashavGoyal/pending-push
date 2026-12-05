@@ -59,8 +59,12 @@ export class PostService {
       readingTimeMinutes = this.calculateReadingTime(input.content);
     }
 
+    const targetFormat = input.format || post.format;
+    const isAnonymous = targetFormat === 'confession' ? true : input.isAnonymous;
+
     const updated = await this.postRepository.update(postId, {
       ...input,
+      ...(isAnonymous !== undefined ? { isAnonymous } : {}),
       slug,
       readingTimeMinutes,
     });
@@ -158,7 +162,7 @@ export class PostService {
 
   public async getPostById(id: string): Promise<Post> {
     const post = await this.postRepository.findById(id);
-    if (!post) {
+    if (!post || !post.published) {
       throw new NotFoundError('Post not found');
     }
     return post;
@@ -198,7 +202,7 @@ export class PostService {
       .replace(/[\s_-]+/g, '-')
       .replace(/^-+|-+$/g, '');
     const randomSuffix = Math.random().toString(36).substring(2, 8);
-    return `${base}-${randomSuffix}`;
+    return `${base || 'post'}-${randomSuffix}`;
   }
 
   private generateSummary(content: string): string {

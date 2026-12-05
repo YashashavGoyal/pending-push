@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { IPostRepository, CreatePostData, UpdatePostData, FeedFilterQuery } from '../../src/repositories/interfaces/post.repository.interface.js';
 import { Post, PostWithAuthor, PostFormat, PaginatedQuery, PaginatedResult } from '../../src/types/index.js';
 
@@ -5,7 +6,7 @@ export class MockPostRepository implements IPostRepository {
   public posts: Map<string, Post> = new Map();
 
   public async create(data: CreatePostData): Promise<Post> {
-    const id = `post_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const id = randomUUID();
     const now = new Date();
     const isPublished = data.status ? data.status === 'published' : (data.published ?? true);
 
@@ -40,7 +41,7 @@ export class MockPostRepository implements IPostRepository {
 
   public async findBySlug(slug: string): Promise<PostWithAuthor | null> {
     for (const p of this.posts.values()) {
-      if (p.slug === slug) {
+      if (p.slug === slug && p.published) {
         const author = p.isAnonymous
           ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
           : { id: p.authorId, username: 'Author', name: 'Author Name', avatarUrl: null };
@@ -55,7 +56,9 @@ export class MockPostRepository implements IPostRepository {
   }
 
   public async findFeed(query?: FeedFilterQuery): Promise<PaginatedResult<PostWithAuthor>> {
-    let items = Array.from(this.posts.values()).filter((p) => p.published);
+    let items = query?.includeUnpublished
+      ? Array.from(this.posts.values())
+      : Array.from(this.posts.values()).filter((p) => p.published);
 
     if (query?.format) {
       items = items.filter((p) => p.format === query.format);

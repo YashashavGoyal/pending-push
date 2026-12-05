@@ -10,7 +10,7 @@ export const createCommentSchema = z.object({
     .trim()
     .min(1, { message: 'Comment cannot be empty' })
     .max(2000, { message: 'Comment cannot exceed 2000 characters' }),
-  parentId: z.string().min(1).optional().nullable(),
+  parentId: z.string().uuid({ message: 'parentId must be a valid UUID' }).optional().nullable(),
 });
 
 export type ClapInput = z.infer<typeof clapSchema>;

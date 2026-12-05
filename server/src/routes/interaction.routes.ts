@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
 import { InteractionController } from '../controllers/interaction.controller.js';
 import { authPreHandler, optionalAuthPreHandler } from '../middleware/auth.middleware.js';
-import { validateBody } from '../middleware/validate.middleware.js';
+import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import { clapSchema, createCommentSchema } from '../validators/interaction.validator.js';
+import { uuidIdParamSchema, paginationQuerySchema } from '../validators/post.validator.js';
 
 export const registerInteractionRoutes = (
   fastify: FastifyInstance,
@@ -12,7 +13,7 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/posts/:id/clap',
     {
-      preHandler: [authPreHandler, validateBody(clapSchema)],
+      preHandler: [authPreHandler, validateParams(uuidIdParamSchema), validateBody(clapSchema)],
       schema: {
         description: 'Clap on a post (Medium-style, up to 50 claps per user)',
         tags: ['Interactions & Social'],
@@ -24,7 +25,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/posts/:id/clap',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Get authenticated user claps on this post',
         tags: ['Interactions & Social'],
@@ -37,7 +38,7 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/posts/:id/bookmark',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Toggle bookmark / save story for authenticated user',
         tags: ['Interactions & Social'],
@@ -49,7 +50,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/bookmarks',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get authenticated user reading list bookmarks',
         tags: ['Interactions & Social'],
@@ -61,7 +62,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/users/:id/bookmarks',
     {
-      preHandler: optionalAuthPreHandler,
+      preHandler: [optionalAuthPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get public reading list for user (if permitted by privacy settings)',
         tags: ['Interactions & Social'],
@@ -86,7 +87,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/users/:id/followers',
     {
-      preHandler: optionalAuthPreHandler,
+      preHandler: [optionalAuthPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get followers for an author (privacy-aware)',
         tags: ['Interactions & Social'],
@@ -98,7 +99,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/users/:id/following',
     {
-      preHandler: optionalAuthPreHandler,
+      preHandler: [optionalAuthPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get following list for an author (privacy-aware)',
         tags: ['Interactions & Social'],
@@ -110,7 +111,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/posts/feed/following',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get personalized story feed from authors the user follows',
         tags: ['Interactions & Social'],
@@ -123,7 +124,7 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/posts/:id/comments',
     {
-      preHandler: [authPreHandler, validateBody(createCommentSchema)],
+      preHandler: [authPreHandler, validateParams(uuidIdParamSchema), validateBody(createCommentSchema)],
       schema: {
         description: 'Add comment or nested reply to a post',
         tags: ['Interactions & Social'],
@@ -135,6 +136,7 @@ export const registerInteractionRoutes = (
   fastify.get(
     '/posts/:id/comments',
     {
+      preHandler: validateParams(uuidIdParamSchema),
       schema: {
         description: 'Get hierarchical threaded comments for a post',
         tags: ['Interactions & Social'],
@@ -146,7 +148,7 @@ export const registerInteractionRoutes = (
   fastify.delete(
     '/comments/:id',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Delete a comment (author or admin)',
         tags: ['Interactions & Social'],

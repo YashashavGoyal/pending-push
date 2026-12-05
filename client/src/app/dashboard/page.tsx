@@ -16,15 +16,36 @@ import {
 } from '@/lib/api';
 import { Post } from '@/lib/types';
 
+interface AdminUser {
+  id: string;
+  name?: string | null;
+  username?: string | null;
+  email: string;
+  role: 'admin' | 'user';
+  postsCount?: number;
+  _count?: { posts?: number };
+  status?: string;
+}
+
+interface FlaggedItem {
+  id: string;
+  type: string;
+  title: string;
+  reason: string;
+  reportedBy: string;
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { user, token, isAuthenticated, isLoading } = useAuth();
-  const [activeRole, setActiveRole] = useState<'author' | 'admin'>('author');
+  const [roleOverride, setRoleOverride] = useState<'author' | 'admin' | null>(null);
+  const activeRole: 'author' | 'admin' = user?.role === 'admin' ? (roleOverride ?? 'admin') : 'author';
   const [savedBookmarks, setSavedBookmarks] = useState<Post[]>([]);
   const [telemetry, setTelemetry] = useState<AuthorTelemetry | null>(null);
   const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null);
-  const [usersList, setUsersList] = useState<any[]>([]);
-  const [flaggedQueue, setFlaggedQueue] = useState<any[]>([]);
+  const [usersList, setUsersList] = useState<AdminUser[]>([]);
+  const [flaggedQueue, setFlaggedQueue] = useState<FlaggedItem[]>([]);
+  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -36,15 +57,12 @@ export default function DashboardPage() {
     if (!isAuthenticated) return;
 
     if (user?.role === 'admin') {
-      setActiveRole('admin');
       fetchAdminUsers(token).then(setUsersList);
-    } else {
-      setActiveRole('author');
+      fetchPlatformStats(token).then(setPlatformStats);
     }
 
     fetchBookmarks(token).then(setSavedBookmarks);
     fetchAuthorTelemetry(token).then(setTelemetry);
-    fetchPlatformStats(token).then(setPlatformStats);
   }, [user, token, isAuthenticated]);
 
   const handleRemoveBookmark = async (id: string, slug: string) => {
@@ -55,18 +73,21 @@ export default function DashboardPage() {
   const toggleUserRole = async (id: string) => {
     const target = usersList.find(u => u.id === id);
     if (!target) return;
-    const newRole = target.role === 'admin' ? 'user' : 'admin';
+    const previousRole = target.role;
+    const newRole: 'admin' | 'user' = previousRole === 'admin' ? 'user' : 'admin';
 
+    setActionError('');
     setUsersList(prev =>
-      prev.map(u => {
-        if (u.id === id) {
-          return { ...u, role: newRole };
-        }
-        return u;
-      })
+      prev.map(u => (u.id === id ? { ...u, role: newRole } : u))
     );
 
-    await updateUserRole(id, newRole, token);
+    const ok = await updateUserRole(id, newRole, token);
+    if (!ok) {
+      setUsersList(prev =>
+        prev.map(u => (u.id === id ? { ...u, role: previousRole } : u))
+      );
+      setActionError('Failed to update user role. Please verify administrator permissions.');
+    }
   };
 
   const handleDismissReport = (id: string) => {
@@ -144,7 +165,7 @@ export default function DashboardPage() {
               }}
             >
               <button
-                onClick={() => setActiveRole('author')}
+                onClick={() => setRoleOverride('author')}
                 style={{
                   border: 'none',
                   background: activeRole === 'author' ? 'var(--brand-terracotta)' : 'transparent',
@@ -160,7 +181,7 @@ export default function DashboardPage() {
                 Author Workspace
               </button>
               <button
-                onClick={() => setActiveRole('admin')}
+                onClick={() => setRoleOverride('admin')}
                 style={{
                   border: 'none',
                   background: activeRole === 'admin' ? 'var(--accent-indigo)' : 'transparent',
@@ -281,7 +302,7 @@ export default function DashboardPage() {
                           {st.viewsCount > 0 ? st.viewsCount.toLocaleString() : '—'}
                         </td>
                         <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
-                          <Link href="/studio" className={`btn ${st.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm`} style={{ padding: '0.2rem 0.6rem' }}>
+                          <Link href={`/studio?id=${encodeURIComponent(st.id)}`} className={`btn ${st.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm`} style={{ padding: '0.2rem 0.6rem' }}>
                             {st.status === 'published' ? 'Edit' : 'Resume'}
                           </Link>
                         </td>
@@ -481,6 +502,23 @@ export default function DashboardPage() {
 
             {/* User Directory & Role Promotion Table */}
             <div className="card" style={{ padding: 'var(--space-6)' }}>
+              {actionError && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: 'var(--space-4)',
+                    padding: 'var(--space-3) var(--space-4)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'rgba(225, 29, 72, 0.1)',
+                    border: '1px solid rgba(225, 29, 72, 0.25)',
+                    color: 'var(--accent-rose)',
+                    fontSize: '0.85rem',
+                    fontWeight: 500
+                  }}
+                >
+                  {actionError}
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                 <div>
                   <h2 className="title-section" style={{ fontSize: '1.15rem', margin: 0 }}>User Directory &amp; Role Assignments</h2>

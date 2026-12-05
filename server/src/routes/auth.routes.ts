@@ -1,8 +1,9 @@
 import { FastifyInstance } from 'fastify';
 import { AuthController } from '../controllers/auth.controller.js';
 import { authPreHandler } from '../middleware/auth.middleware.js';
-import { validateBody } from '../middleware/validate.middleware.js';
+import { validateBody, validateParams } from '../middleware/validate.middleware.js';
 import { registerSchema, loginSchema } from '../validators/auth.validator.js';
+import { uuidIdParamSchema } from '../validators/post.validator.js';
 
 export const registerAuthRoutes = (fastify: FastifyInstance, authController: AuthController): void => {
   fastify.post(
@@ -103,7 +104,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance, authController: Aut
   fastify.delete(
     '/sessions/:id',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Revoke and log out a specific remote device session',
         tags: ['Sessions & Security'],

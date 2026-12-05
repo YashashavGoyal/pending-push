@@ -147,13 +147,21 @@ describe('AnalyticsService', () => {
 
   describe('updateUserRole', () => {
     it('should update role from user to admin', async () => {
-      const updated = await analyticsService.updateUserRole('user-1', 'admin', 'admin-1');
+      const updated = await analyticsService.updateUserRole(
+        '00000000-0000-4000-8000-000000000002',
+        'admin',
+        '00000000-0000-4000-8000-000000000001'
+      );
       expect(updated.role).toBe('admin');
     });
 
     it('should prevent an admin from demoting their own account', async () => {
       await expect(
-        analyticsService.updateUserRole('admin-1', 'user', 'admin-1')
+        analyticsService.updateUserRole(
+          '00000000-0000-4000-8000-000000000001',
+          'user',
+          '00000000-0000-4000-8000-000000000001'
+        )
       ).rejects.toThrow(BadRequestError);
     });
 

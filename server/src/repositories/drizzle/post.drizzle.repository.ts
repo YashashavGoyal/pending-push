@@ -1,12 +1,45 @@
 import { eq, desc, isNull, and, sql, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.js';
-import { posts, users, tags, postTags } from '../../db/schema/index.js';
+import { posts, users, tags, postTags, comments } from '../../db/schema/index.js';
 import { IPostRepository, CreatePostData, UpdatePostData, FeedFilterQuery } from '../interfaces/post.repository.interface.js';
 import { ITagRepository } from '../interfaces/tag.repository.interface.js';
 import { Post, PostWithAuthor, PostFormat, PaginatedQuery, PaginatedResult } from '../../types/index.js';
 
 export class PostDrizzleRepository implements IPostRepository {
   constructor(private readonly tagRepository?: ITagRepository) {}
+
+  private async batchTagsAndCommentsCount(postIds: string[]) {
+    const tagsMap =
+      this.tagRepository?.getTagsForPosts
+        ? await this.tagRepository.getTagsForPosts(postIds)
+        : new Map<string, string[]>();
+
+    if (!this.tagRepository?.getTagsForPosts && this.tagRepository) {
+      await Promise.all(
+        postIds.map(async (id) => {
+          tagsMap.set(id, await this.tagRepository!.getTagsForPost(id));
+        })
+      );
+    }
+
+    const countsMap = new Map<string, number>();
+    if (postIds.length > 0) {
+      const commentRows = await db
+        .select({
+          postId: comments.postId,
+          count: sql<number>`COUNT(*)::int`,
+        })
+        .from(comments)
+        .where(and(inArray(comments.postId, postIds), isNull(comments.deletedAt)))
+        .groupBy(comments.postId);
+
+      for (const r of commentRows) {
+        countsMap.set(r.postId, Number(r.count || 0));
+      }
+    }
+
+    return { tagsMap, countsMap };
+  }
 
   public async create(data: CreatePostData): Promise<Post> {
     const isPublished = data.status ? data.status === 'published' : (data.published ?? true);
@@ -62,32 +95,70 @@ export class PostDrizzleRepository implements IPostRepository {
     };
   }
 
-  public async findBySlug(slug: string): Promise<PostWithAuthor | null> {
-    const row = await db.query.posts.findFirst({
-      where: and(eq(posts.slug, slug), isNull(posts.deletedAt)),
-      with: {
-        author: true,
-      },
-    });
-
-    if (!row) return null;
-
+  private buildPostWithAuthor(
+    row: typeof posts.$inferSelect,
+    authorRow: { id: string; username: string; name: string; avatarUrl: string | null },
+    tagsList: string[],
+    commentsCount: number
+  ): PostWithAuthor {
     const author = row.isAnonymous
       ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-      : { id: row.author.id, username: row.author.username, name: row.author.name, avatarUrl: row.author.avatarUrl };
-
-    const postTagsList = this.tagRepository ? await this.tagRepository.getTagsForPost(row.id) : [];
+      : {
+          id: authorRow.id,
+          username: authorRow.username,
+          name: authorRow.name,
+          avatarUrl: authorRow.avatarUrl,
+        };
 
     return {
       ...this.mapToDomain(row),
       author,
-      tags: postTagsList,
+      tags: tagsList,
+      commentsCount,
     };
   }
 
+  public async findBySlug(slug: string): Promise<PostWithAuthor | null> {
+    const [row] = await db
+      .select({
+        post: posts,
+        author: {
+          id: users.id,
+          username: users.username,
+          name: users.name,
+          avatarUrl: users.avatarUrl,
+        },
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(
+        and(
+          eq(posts.slug, slug),
+          eq(posts.status, 'published'),
+          isNull(posts.deletedAt),
+          isNull(users.deletedAt)
+        )
+      )
+      .limit(1);
+
+    if (!row) return null;
+
+    const { tagsMap, countsMap } = await this.batchTagsAndCommentsCount([row.post.id]);
+    return this.buildPostWithAuthor(
+      row.post,
+      row.author,
+      tagsMap.get(row.post.id) || [],
+      countsMap.get(row.post.id) || 0
+    );
+  }
+
   public async findFeed(query?: FeedFilterQuery): Promise<PaginatedResult<PostWithAuthor>> {
-    const limit = query?.limit || 10;
-    const conditions = [eq(posts.status, 'published'), isNull(posts.deletedAt)];
+    const limit = Math.min(50, Math.max(1, query?.limit || 10));
+    const conditions = [isNull(posts.deletedAt)];
+
+    if (!query?.includeUnpublished) {
+      conditions.push(eq(posts.status, 'published'), isNull(users.deletedAt));
+    }
 
     if (query?.format) {
       conditions.push(eq(posts.format, query.format));
@@ -105,49 +176,87 @@ export class PostDrizzleRepository implements IPostRepository {
       conditions.push(inArray(posts.id, matchingPostIds));
     }
 
-    const rows = await db.query.posts.findMany({
-      where: and(...conditions),
-      orderBy: [desc(posts.publishedAt)],
-      limit: limit + 1,
-      with: {
-        author: true,
-      },
-    });
+    if (query?.cursor) {
+      const [cursorPost] = await db
+        .select({ publishedAt: posts.publishedAt, createdAt: posts.createdAt, id: posts.id })
+        .from(posts)
+        .where(eq(posts.id, query.cursor))
+        .limit(1);
+
+      if (cursorPost) {
+        if (query.includeUnpublished) {
+          conditions.push(
+            sql`(${posts.createdAt}, ${posts.id}) < (${cursorPost.createdAt}, ${cursorPost.id})`
+          );
+        } else if (cursorPost.publishedAt) {
+          conditions.push(
+            sql`(${posts.publishedAt}, ${posts.id}) < (${cursorPost.publishedAt}, ${cursorPost.id})`
+          );
+        }
+      }
+    }
+
+    const rows = await db
+      .select({
+        post: posts,
+        author: {
+          id: users.id,
+          username: users.username,
+          name: users.name,
+          avatarUrl: users.avatarUrl,
+        },
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(and(...conditions))
+      .orderBy(
+        ...(query?.includeUnpublished
+          ? [desc(posts.createdAt), desc(posts.id)]
+          : [desc(posts.publishedAt), desc(posts.id)])
+      )
+      .limit(limit + 1);
 
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
+    const postIds = items.map((r) => r.post.id);
+    const { tagsMap, countsMap } = await this.batchTagsAndCommentsCount(postIds);
 
-    const mapped: PostWithAuthor[] = await Promise.all(
-      items.map(async (r) => {
-        const author = r.isAnonymous
-          ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-          : { id: r.author.id, username: r.author.username, name: r.author.name, avatarUrl: r.author.avatarUrl };
-
-        const postTagsList = this.tagRepository ? await this.tagRepository.getTagsForPost(r.id) : [];
-
-        return {
-          ...this.mapToDomain(r),
-          author,
-          tags: postTagsList,
-        };
-      })
+    const mapped: PostWithAuthor[] = items.map((r) =>
+      this.buildPostWithAuthor(
+        r.post,
+        r.author,
+        tagsMap.get(r.post.id) || [],
+        countsMap.get(r.post.id) || 0
+      )
     );
 
     return {
       items: mapped,
       hasMore,
-      nextCursor: mapped.length > 0 ? mapped[mapped.length - 1].id : null,
+      nextCursor: hasMore && mapped.length > 0 ? mapped[mapped.length - 1].id : null,
     };
   }
 
   public async findByAuthorId(authorId: string, pagination?: PaginatedQuery): Promise<PaginatedResult<Post>> {
-    const limit = pagination?.limit || 20;
+    const limit = Math.min(50, Math.max(1, pagination?.limit || 20));
+    const conditions = [eq(posts.authorId, authorId), isNull(posts.deletedAt)];
+
+    if (pagination?.cursor) {
+      const [cursorPost] = await db
+        .select({ createdAt: posts.createdAt, id: posts.id })
+        .from(posts)
+        .where(eq(posts.id, pagination.cursor))
+        .limit(1);
+      if (cursorPost) {
+        conditions.push(sql`(${posts.createdAt}, ${posts.id}) < (${cursorPost.createdAt}, ${cursorPost.id})`);
+      }
+    }
 
     const rows = await db
       .select()
       .from(posts)
-      .where(and(eq(posts.authorId, authorId), isNull(posts.deletedAt)))
-      .orderBy(desc(posts.createdAt))
+      .where(and(...conditions))
+      .orderBy(desc(posts.createdAt), desc(posts.id))
       .limit(limit + 1);
 
     const hasMore = rows.length > limit;
@@ -157,18 +266,30 @@ export class PostDrizzleRepository implements IPostRepository {
     return {
       items: mapped,
       hasMore,
-      nextCursor: mapped.length > 0 ? mapped[mapped.length - 1].id : null,
+      nextCursor: hasMore && mapped.length > 0 ? mapped[mapped.length - 1].id : null,
     };
   }
 
   public async findDraftsByAuthorId(authorId: string, pagination?: PaginatedQuery): Promise<PaginatedResult<Post>> {
-    const limit = pagination?.limit || 20;
+    const limit = Math.min(50, Math.max(1, pagination?.limit || 20));
+    const conditions = [eq(posts.authorId, authorId), eq(posts.status, 'draft'), isNull(posts.deletedAt)];
+
+    if (pagination?.cursor) {
+      const [cursorPost] = await db
+        .select({ updatedAt: posts.updatedAt, id: posts.id })
+        .from(posts)
+        .where(eq(posts.id, pagination.cursor))
+        .limit(1);
+      if (cursorPost) {
+        conditions.push(sql`(${posts.updatedAt}, ${posts.id}) < (${cursorPost.updatedAt}, ${cursorPost.id})`);
+      }
+    }
 
     const rows = await db
       .select()
       .from(posts)
-      .where(and(eq(posts.authorId, authorId), eq(posts.status, 'draft'), isNull(posts.deletedAt)))
-      .orderBy(desc(posts.updatedAt))
+      .where(and(...conditions))
+      .orderBy(desc(posts.updatedAt), desc(posts.id))
       .limit(limit + 1);
 
     const hasMore = rows.length > limit;
@@ -178,38 +299,58 @@ export class PostDrizzleRepository implements IPostRepository {
     return {
       items: mapped,
       hasMore,
-      nextCursor: mapped.length > 0 ? mapped[mapped.length - 1].id : null,
+      nextCursor: hasMore && mapped.length > 0 ? mapped[mapped.length - 1].id : null,
     };
   }
 
   public async getRandomPost(format?: PostFormat): Promise<PostWithAuthor | null> {
-    const conditions = [eq(posts.status, 'published'), isNull(posts.deletedAt)];
+    const conditions = [
+      eq(posts.status, 'published'),
+      isNull(posts.deletedAt),
+      isNull(users.deletedAt),
+    ];
     if (format) {
       conditions.push(eq(posts.format, format));
     }
 
-    const rows = await db.query.posts.findMany({
-      where: and(...conditions),
-      orderBy: [sql`RANDOM()`],
-      limit: 1,
-      with: {
-        author: true,
-      },
-    });
+    const [countRow] = await db
+      .select({ count: sql<number>`COUNT(*)::int` })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(and(...conditions));
+
+    const total = Number(countRow?.count || 0);
+    if (total === 0) return null;
+
+    const offset = Math.floor(Math.random() * total);
+
+    const rows = await db
+      .select({
+        post: posts,
+        author: {
+          id: users.id,
+          username: users.username,
+          name: users.name,
+          avatarUrl: users.avatarUrl,
+        },
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(and(...conditions))
+      .orderBy(desc(posts.publishedAt), desc(posts.id))
+      .limit(1)
+      .offset(offset);
 
     if (rows.length === 0) return null;
     const r = rows[0];
-    const author = r.isAnonymous
-      ? { id: 'anonymous', username: 'Anonymous Developer', name: 'Anonymous', avatarUrl: null }
-      : { id: r.author.id, username: r.author.username, name: r.author.name, avatarUrl: r.author.avatarUrl };
+    const { tagsMap, countsMap } = await this.batchTagsAndCommentsCount([r.post.id]);
 
-    const postTagsList = this.tagRepository ? await this.tagRepository.getTagsForPost(r.id) : [];
-
-    return {
-      ...this.mapToDomain(r),
-      author,
-      tags: postTagsList,
-    };
+    return this.buildPostWithAuthor(
+      r.post,
+      r.author,
+      tagsMap.get(r.post.id) || [],
+      countsMap.get(r.post.id) || 0
+    );
   }
 
   public async incrementViews(id: string): Promise<void> {

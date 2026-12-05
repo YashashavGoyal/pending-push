@@ -1,7 +1,8 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { PostService } from '../services/post.service.js';
-import { UnauthorizedError } from '../errors/app-error.js';
+import { NotFoundError, UnauthorizedError } from '../errors/app-error.js';
 import { CreatePostInput, UpdatePostInput } from '../validators/post.validator.js';
+import { PostFormat } from '../types/index.js';
 
 export class PostController {
   constructor(private readonly postService: PostService) {}
@@ -65,10 +66,12 @@ export class PostController {
       throw new UnauthorizedError('Unauthorized');
     }
 
-    const result = await this.postService.getUserPosts(userId);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
+    const result = await this.postService.getUserPosts(userId, limit, query.cursor);
     reply.status(200).send({
       success: true,
-      message: 'Posts Is Refreshed',
+      message: 'Posts Refreshed Successfully',
       posts: result.items,
       hasMore: result.hasMore,
       nextCursor: result.nextCursor,
@@ -81,8 +84,8 @@ export class PostController {
       throw new UnauthorizedError('Unauthorized');
     }
 
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '20', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
     const result = await this.postService.getAuthorDrafts(userId, limit, query.cursor);
 
     reply.status(200).send({
@@ -145,16 +148,16 @@ export class PostController {
   };
 
   public getFeed = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const query = request.query as { limit?: string; cursor?: string; format?: string; authorId?: string; tag?: string };
-    const params = request.params as { num?: string };
+    const query = (request.query as { limit?: number; cursor?: string; format?: PostFormat; authorId?: string; tag?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
 
-    const limit = parseInt(query.limit || params.num || '10', 10);
-    const cursor = query.cursor;
-    const format = query.format as any;
-    const authorId = query.authorId;
-    const tag = query.tag;
-
-    const result = await this.postService.getFeed({ limit, cursor, format, authorId, tag });
+    const result = await this.postService.getFeed({
+      limit,
+      cursor: query.cursor,
+      format: query.format,
+      authorId: query.authorId,
+      tag: query.tag,
+    });
     reply.status(200).send({
       success: true,
       message: 'Posts Fetched Successfully',
@@ -166,9 +169,9 @@ export class PostController {
 
   public getSpaceFeed = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const params = request.params as { space: string };
-    const query = request.query as { limit?: string; cursor?: string };
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
 
-    const spaceSlugToFormat: Record<string, 'article' | 'dev_log' | 'tutorial' | 'confession'> = {
+    const spaceSlugToFormat: Record<string, PostFormat> = {
       articles: 'article',
       article: 'article',
       'dev-logs': 'dev_log',
@@ -179,15 +182,17 @@ export class PostController {
       confession: 'confession',
     };
 
-    const format = spaceSlugToFormat[params.space];
-    const limit = parseInt(query.limit || '10', 10);
-    const cursor = query.cursor;
+    const format = spaceSlugToFormat[params.space.toLowerCase()];
+    if (!format) {
+      throw new NotFoundError(`Publishing space '${params.space}' not found`);
+    }
 
-    const result = await this.postService.getSpaceFeed(format || 'article', limit, cursor);
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
+    const result = await this.postService.getSpaceFeed(format, limit, query.cursor);
     reply.status(200).send({
       success: true,
       space: params.space,
-      format: format || 'article',
+      format,
       message: `Feed for ${params.space} fetched successfully`,
       posts: result.items,
       hasMore: result.hasMore,
@@ -196,9 +201,8 @@ export class PostController {
   };
 
   public getRandom = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const query = request.query as { format?: string };
-    const format = query.format as any;
-    const post = await this.postService.getRandomPost(format);
+    const query = (request.query as { format?: PostFormat }) || {};
+    const post = await this.postService.getRandomPost(query.format);
 
     reply.status(200).send({
       success: true,

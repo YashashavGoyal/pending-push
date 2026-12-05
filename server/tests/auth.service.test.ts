@@ -282,5 +282,33 @@ describe('AuthService & Session Management', () => {
       const remaining = await mockSessionRepo.findByUserId(auth.userId);
       expect(remaining).toHaveLength(1);
     });
+
+    it('should detect rotated refresh-token replay and revoke the compromised session', async () => {
+      const auth = await authService.register(
+        {
+          username: 'eve',
+          email: 'eve@example.com',
+          password: 'password123',
+        },
+        mockClientInfo
+      );
+
+      // Legitimate rotation invalidates the old refresh token
+      const rotated = await authService.refresh(auth.refreshToken, mockClientInfo);
+      expect(rotated.refreshToken).not.toBe(auth.refreshToken);
+
+      // Replay of the previously rotated refresh token must fail AND revoke the entire session
+      await expect(
+        authService.refresh(auth.refreshToken, mockClientInfo)
+      ).rejects.toThrow(UnauthorizedError);
+
+      const activeSessions = await mockSessionRepo.findByUserId(auth.userId);
+      expect(activeSessions).toHaveLength(0);
+
+      // Even the newly issued token is now unusable because the session family was revoked
+      await expect(
+        authService.refresh(rotated.refreshToken, mockClientInfo)
+      ).rejects.toThrow(UnauthorizedError);
+    });
   });
 });

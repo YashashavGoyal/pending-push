@@ -44,7 +44,7 @@ export class MockAnalyticsRepository implements IAnalyticsRepository {
 
   public adminUsers: AdminUserItem[] = [
     {
-      id: 'admin-1',
+      id: '00000000-0000-4000-8000-000000000001',
       name: 'Admin Root',
       username: 'admin',
       email: 'admin@pendingpush.dev',
@@ -54,7 +54,7 @@ export class MockAnalyticsRepository implements IAnalyticsRepository {
       createdAt: new Date(),
     },
     {
-      id: 'user-1',
+      id: '00000000-0000-4000-8000-000000000002',
       name: 'Test Author',
       username: 'testauthor',
       email: 'author@test.com',

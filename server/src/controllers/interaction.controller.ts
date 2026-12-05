@@ -54,8 +54,8 @@ export class InteractionController {
     const userId = request.userId;
     if (!userId) throw new UnauthorizedError('Unauthorized');
 
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '10', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
 
     const result = await this.interactionService.getUserBookmarks(userId, userId, {
       limit,
@@ -73,8 +73,8 @@ export class InteractionController {
   public getUserBookmarks = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const viewerId = request.userId;
     const params = request.params as { id: string };
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '10', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
 
     const result = await this.interactionService.getUserBookmarks(params.id, viewerId, {
       limit,
@@ -107,8 +107,8 @@ export class InteractionController {
   public getFollowers = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const viewerId = request.userId;
     const params = request.params as { id: string };
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '20', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
 
     const result = await this.interactionService.getFollowers(params.id, viewerId, {
       limit,
@@ -126,8 +126,8 @@ export class InteractionController {
   public getFollowing = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const viewerId = request.userId;
     const params = request.params as { id: string };
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '20', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
 
     const result = await this.interactionService.getFollowing(params.id, viewerId, {
       limit,
@@ -146,8 +146,8 @@ export class InteractionController {
     const userId = request.userId;
     if (!userId) throw new UnauthorizedError('Unauthorized');
 
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '10', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
 
     const result = await this.interactionService.getFollowingFeed(userId, {
       limit,

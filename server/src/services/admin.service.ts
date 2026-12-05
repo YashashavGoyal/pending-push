@@ -2,6 +2,7 @@ import { IUserRepository } from '../repositories/interfaces/user.repository.inte
 import { IPostRepository } from '../repositories/interfaces/post.repository.interface.js';
 import { IContactRepository } from '../repositories/interfaces/contact.repository.interface.js';
 import { IAnalyticsRepository } from '../repositories/interfaces/analytics.repository.interface.js';
+import { ISessionRepository } from '../repositories/interfaces/session.repository.interface.js';
 import { NotFoundError } from '../errors/app-error.js';
 import { User, AdminUserItem, Post, ContactMessage, PaginatedResult } from '../types/index.js';
 
@@ -10,7 +11,8 @@ export class AdminService {
     private readonly userRepository: IUserRepository,
     private readonly postRepository: IPostRepository,
     private readonly contactRepository: IContactRepository,
-    private readonly analyticsRepository?: IAnalyticsRepository
+    private readonly analyticsRepository?: IAnalyticsRepository,
+    private readonly sessionRepository?: ISessionRepository
   ) {}
 
   public async getAllUsers(limit = 50, cursor?: string): Promise<PaginatedResult<User | AdminUserItem>> {
@@ -26,18 +28,30 @@ export class AdminService {
       throw new NotFoundError('User not found');
     }
     await this.userRepository.deleteById(id);
+    if (this.sessionRepository) {
+      await this.sessionRepository.revokeAllForUser(id);
+    }
   }
 
-  public async getUserPosts(userId: string): Promise<PaginatedResult<Post>> {
+  public async getUserPosts(userId: string, limit = 20, cursor?: string): Promise<PaginatedResult<Post>> {
     const user = await this.userRepository.findById(userId);
     if (!user) {
       throw new NotFoundError('User not found');
     }
-    return this.postRepository.findByAuthorId(userId);
+    const result = await this.postRepository.findByAuthorId(userId, { limit, cursor });
+    // Safe Harbor: never expose author attribution on anonymous confessions even in admin endpoints
+    return {
+      ...result,
+      items: result.items.map((p) => (p.isAnonymous ? { ...p, authorId: 'anonymous' } : p)),
+    };
   }
 
   public async getAllPosts(limit = 50, cursor?: string) {
-    return this.postRepository.findFeed({ limit, cursor });
+    const result = await this.postRepository.findFeed({ limit, cursor, includeUnpublished: true });
+    return {
+      ...result,
+      items: result.items.map((p) => (p.isAnonymous ? { ...p, authorId: 'anonymous' } : p)),
+    };
   }
 
   public async getAllContacts(limit = 50, cursor?: string): Promise<PaginatedResult<ContactMessage>> {

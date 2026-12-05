@@ -1,9 +1,25 @@
 import Link from 'next/link';
 import { fetchFeed } from '@/lib/api';
 import HomeFeedTabs from '@/Components/HomeFeedTabs';
+import NewsletterWidget from '@/Components/NewsletterWidget';
+
+export const dynamic = 'force-dynamic';
+
+function getSpaceRoute(category: string): string {
+  if (category === 'dev-log') return '/dev-logs';
+  if (category === 'tutorial') return '/tutorials';
+  if (category === 'confession') return '/confessions';
+  return '/articles';
+}
 
 export default async function HomePage() {
   const { featured, stories } = await fetchFeed();
+  const trendingStories = stories.slice(0, 4);
+  const featuredHref = featured
+    ? featured.category === 'confession'
+      ? '/confessions'
+      : `${getSpaceRoute(featured.category)}/${featured.slug}`
+    : '/articles';
 
   return (
     <main className="page-wrapper">
@@ -38,7 +54,7 @@ export default async function HomePage() {
                     </div>
                     
                     <h1 className="featured-title">
-                      <Link href={`/articles/${featured.slug}`}>
+                      <Link href={featuredHref}>
                         {featured.title}
                       </Link>
                     </h1>
@@ -82,48 +98,31 @@ export default async function HomePage() {
             <div className="sidebar-widget">
               <div className="sidebar-title">
                 <span>Trending Pushes</span>
-                <span className="badge badge-neutral" style={{ fontSize: '0.65rem' }}>This Week</span>
+                <span className="badge badge-neutral" style={{ fontSize: '0.65rem' }}>Live Feed</span>
               </div>
               <div className="trending-list">
-                <div className="trending-item">
-                  <span className="trending-number">01</span>
-                  <div className="trending-content">
-                    <Link href="/dev-logs/zero-copy-serialization-fastify-v5" className="trending-headline">
-                      Zero-Copy Serialization in Fastify v5 with Avro & Rust
-                    </Link>
-                    <span className="trending-byline">Alex Rivera • 6 min read</span>
-                  </div>
-                </div>
-
-                <div className="trending-item">
-                  <span className="trending-number">02</span>
-                  <div className="trending-content">
-                    <Link href="/confessions" className="trending-headline">
-                      We quietly merged 18 microservices back into a modular repo
-                    </Link>
-                    <span className="trending-byline">Anonymous Dev • 895 relates</span>
-                  </div>
-                </div>
-
-                <div className="trending-item">
-                  <span className="trending-number">03</span>
-                  <div className="trending-content">
-                    <Link href="/articles/art-of-code-simplicity" className="trending-headline">
-                      The Architecture Decision Records (ADRs) That Saved Our Team
-                    </Link>
-                    <span className="trending-byline">Marcus Vance • 8 min read</span>
-                  </div>
-                </div>
-
-                <div className="trending-item">
-                  <span className="trending-number">04</span>
-                  <div className="trending-content">
-                    <Link href="/tutorials" className="trending-headline">
-                      Building High-Performance Public Insights Heatmap in CSS Subgrid
-                    </Link>
-                    <span className="trending-byline">Sarah Chen • 4-step track</span>
-                  </div>
-                </div>
+                {trendingStories.length === 0 ? (
+                  <p className="text-muted" style={{ fontSize: '0.825rem', margin: 0 }}>
+                    Published stories will appear here as contributors push new posts.
+                  </p>
+                ) : (
+                  trendingStories.map((item, index) => {
+                    const itemHref = item.category === 'confession' ? '/confessions' : `${getSpaceRoute(item.category)}/${item.slug}`;
+                    return (
+                      <div key={item.id} className="trending-item">
+                        <span className="trending-number">0{index + 1}</span>
+                        <div className="trending-content">
+                          <Link href={itemHref} className="trending-headline">
+                            {item.title}
+                          </Link>
+                          <span className="trending-byline">
+                            {item.author.name} • {item.readTime}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -147,18 +146,18 @@ export default async function HomePage() {
             {/* 3. SPOTLIGHT MASTERCLASS */}
             <div className="sidebar-widget" style={{ borderLeft: '4px solid var(--accent-sage)' }}>
               <div className="sidebar-title" style={{ color: 'var(--accent-sage)' }}>
-                <span>Staff Pick Masterclass</span>
+                <span>Interactive Learning</span>
               </div>
               <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '0.4rem', lineHeight: 1.35 }}>
-                <Link href="/tutorials/fastify-redis-streams">
-                  Building Resilient Real-Time Microservices with Fastify 5 & Redis Streams
+                <Link href="/tutorials">
+                  Interactive Engineering Tracks &amp; Guided Walk-Throughs
                 </Link>
               </h4>
               <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: 'var(--space-4)' }}>
-                Includes interactive checklist syllabus, backpressure tuning, and live code runners.
+                Step-by-step architecture syllabi with progress tracking and production code walkthroughs.
               </p>
-              <Link href="/tutorials/fastify-redis-streams" className="btn btn-secondary btn-sm" style={{ width: '100%', borderRadius: 'var(--radius-full)' }}>
-                <span>Resume Track (Step 3 of 5) →</span>
+              <Link href="/tutorials" className="btn btn-secondary btn-sm" style={{ width: '100%', borderRadius: 'var(--radius-full)' }}>
+                <span>Explore Tutorials Space →</span>
               </Link>
             </div>
 
@@ -168,20 +167,9 @@ export default async function HomePage() {
                 <span>The Engineering Dispatch</span>
               </div>
               <p style={{ fontSize: '0.825rem', color: 'var(--text-secondary)', lineHeight: 1.55, marginBottom: 'var(--space-4)' }}>
-                Join 14,000 developers reading our weekly curated retrospective of architecture breakthroughs and dev post-mortems.
+                Stay updated with weekly architecture retrospectives, engineering benchmarks, and community post-mortems.
               </p>
-              <form style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                <input
-                  type="email"
-                  className="form-input"
-                  placeholder="developer@company.com"
-                  required
-                  style={{ fontSize: '0.825rem', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-md)' }}
-                />
-                <button type="submit" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
-                  Subscribe Free
-                </button>
-              </form>
+              <NewsletterWidget />
             </div>
 
           </aside>

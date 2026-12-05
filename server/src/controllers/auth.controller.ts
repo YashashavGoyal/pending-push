@@ -34,7 +34,7 @@ export class AuthController {
 
     reply.status(200).send({
       success: true,
-      message: 'Login Successfull',
+      message: 'Login Successful',
       token: result.accessToken, // backward compatibility
       accessToken: result.accessToken,
       userId: result.userId,
@@ -81,7 +81,7 @@ export class AuthController {
     const user = await this.authService.getUserProfile(userId);
     reply.status(200).send({
       success: true,
-      message: 'User Data Fetched Succesfully',
+      message: 'User Data Fetched Successfully',
       user,
     });
   };
@@ -156,6 +156,7 @@ export class AuthController {
         if (unsigned.valid && unsigned.value) {
           return unsigned.value;
         }
+        return undefined;
       }
       return rawCookie;
     }

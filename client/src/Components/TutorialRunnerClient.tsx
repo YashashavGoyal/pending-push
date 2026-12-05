@@ -1,54 +1,68 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
 import Link from 'next/link';
 import { Post } from '@/lib/types';
 import StoryInteractions from '@/Components/StoryInteractions';
 import StoryComments from '@/Components/StoryComments';
+import MarkdownRenderer from '@/Components/MarkdownRenderer';
+import { useLocalStorageValue, setLocalStorageValue } from '@/lib/storage-store';
 
 interface TutorialRunnerClientProps {
   post: Post;
 }
 
 export default function TutorialRunnerClient({ post }: TutorialRunnerClientProps) {
-  const [completedSteps, setCompletedSteps] = useState<number[]>([1]);
+  const storageKey = `tutorial_progress_${post.id}`;
+  const rawSavedSteps = useLocalStorageValue(storageKey, '[]');
 
-  // Extract steps from ## headings if present
-  const extractedHeadings = post.content
-    ? post.content
-        .split('\n')
-        .filter(l => l.startsWith('## '))
-        .map((l, idx) => ({
-          num: idx + 1,
-          title: l.replace('## ', '').trim()
-        }))
-    : [];
+  const completedSteps = useMemo<number[]>(() => {
+    try {
+      const parsed = JSON.parse(rawSavedSteps || '[]');
+      return Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === 'number') : [];
+    } catch {
+      return [];
+    }
+  }, [rawSavedSteps]);
 
-  const steps = extractedHeadings.length > 0
-    ? extractedHeadings
-    : [
-        { num: 1, title: '1. Setup & Architecture' },
-        { num: 2, title: '2. Core Implementation' },
-        { num: 3, title: '3. Verification & Benchmark' },
-        { num: 4, title: '4. Production Deployment' },
-      ];
+  // Parse intro text + ## Heading sections without off-by-one mismatch
+  const normalizedContent = (post.content || '').replace(/\r\n/g, '\n');
+  const firstHeadingIdx = normalizedContent.search(/^##\s+/m);
+  const introText = firstHeadingIdx > 0 ? normalizedContent.slice(0, firstHeadingIdx).trim() : '';
+  const bodyAfterIntro = firstHeadingIdx >= 0 ? normalizedContent.slice(firstHeadingIdx) : normalizedContent;
 
-  const totalSteps = steps.length;
+  const rawSections = bodyAfterIntro
+    ? bodyAfterIntro.split(/\n(?=##\s+)/).filter((s) => s.trim().length > 0)
+    : ['## 1. Overview\n\nNo steps defined yet.'];
+
+  const steps = rawSections.map((sec, idx) => {
+    const lines = sec.split('\n');
+    const isHeading = lines[0].startsWith('## ');
+    const headingTitle = isHeading ? lines[0].replace(/^##\s+/, '').trim() : `Step ${idx + 1}`;
+    const body = isHeading ? lines.slice(1).join('\n').trim() : sec.trim();
+    return {
+      num: idx + 1,
+      title: headingTitle,
+      body,
+    };
+  });
+
+  const totalSteps = Math.max(1, steps.length);
   const progressPercent = Math.round((completedSteps.length / totalSteps) * 100);
 
   const toggleStep = (stepNum: number) => {
-    setCompletedSteps(prev =>
-      prev.includes(stepNum) ? prev.filter(s => s !== stepNum) : [...prev, stepNum]
-    );
+    const next = completedSteps.includes(stepNum)
+      ? completedSteps.filter((s) => s !== stepNum)
+      : [...completedSteps, stepNum];
+    setLocalStorageValue(storageKey, JSON.stringify(next));
   };
 
-  // Simple section splitter
-  const sections = post.content
-    ? post.content.split('\n## ').map((sec, idx) => {
-        if (idx === 0) return sec;
-        return '## ' + sec;
-      })
-    : [post.content || ''];
+  const scrollToStep = (stepNum: number) => {
+    const el = document.getElementById(`step-${stepNum}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return (
     <main className="page-wrapper">
@@ -92,20 +106,20 @@ export default function TutorialRunnerClient({ post }: TutorialRunnerClientProps
               {steps.map(step => {
                 const isDone = completedSteps.includes(step.num);
                 return (
-                  <button
+                  <div
                     key={step.num}
-                    onClick={() => toggleStep(step.num)}
                     className={`tutorial-step-item ${isDone ? 'active' : ''}`}
                     style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
                       width: '100%',
-                      fontFamily: 'inherit'
                     }}
                   >
-                    <span
+                    <button
+                      type="button"
+                      onClick={() => toggleStep(step.num)}
+                      aria-label={`Mark ${step.title} complete`}
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -118,14 +132,30 @@ export default function TutorialRunnerClient({ post }: TutorialRunnerClientProps
                         color: '#fff',
                         fontSize: '0.75rem',
                         fontWeight: 700,
-                        marginRight: '0.5rem',
-                        flexShrink: 0
+                        flexShrink: 0,
+                        cursor: 'pointer',
                       }}
                     >
                       {isDone && '✓'}
-                    </span>
-                    <span>{step.title}</span>
-                  </button>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollToStep(step.num)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        flex: 1,
+                        fontFamily: 'inherit',
+                        color: 'inherit',
+                        fontSize: 'inherit',
+                        fontWeight: 'inherit',
+                      }}
+                    >
+                      {step.title}
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -192,35 +222,40 @@ export default function TutorialRunnerClient({ post }: TutorialRunnerClientProps
               </div>
             </header>
 
-            {/* Render tutorial sections */}
-            {sections.map((sectionContent, idx) => {
-              const lines = sectionContent.split('\n');
-              const headingLine = lines[0].startsWith('## ') ? lines[0].replace('## ', '') : `Section ${idx + 1}`;
-              const bodyLines = lines[0].startsWith('## ') ? lines.slice(1).join('\n') : sectionContent;
-              const stepNum = idx + 1;
-              const isDone = completedSteps.includes(stepNum);
+            {introText && (
+              <div className="card" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)', borderLeft: '4px solid var(--accent-sage)' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.5rem', color: 'var(--text-main)' }}>
+                  Overview &amp; Prerequisites
+                </div>
+                <MarkdownRenderer content={introText} />
+              </div>
+            )}
+
+            {/* Render aligned tutorial steps */}
+            {steps.map((step) => {
+              const isDone = completedSteps.includes(step.num);
 
               return (
-                <section key={idx} id={`step-${stepNum}`} className="card" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)' }}>
+                <section key={step.num} id={`step-${step.num}`} className="card" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)', scrollMarginTop: '80px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span className="badge badge-tutorial">Step {stepNum < 10 ? `0${stepNum}` : stepNum}</span>
+                    <span className="badge badge-tutorial">Step {step.num < 10 ? `0${step.num}` : step.num}</span>
                     <span className="text-muted" style={{ fontSize: '0.8rem' }}>Checklist item</span>
                   </div>
 
-                  <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 'var(--space-3) 0 var(--space-2)' }}>
-                    {headingLine}
+                  <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 'var(--space-3) 0 var(--space-3)' }}>
+                    {step.title}
                   </h2>
-                  <div className="prose text-secondary" style={{ fontSize: '0.925rem', lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>
-                    {bodyLines.trim()}
-                  </div>
+
+                  {step.body && <MarkdownRenderer content={step.body} />}
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--space-4)' }}>
                     <button
-                      onClick={() => toggleStep(stepNum)}
+                      type="button"
+                      onClick={() => toggleStep(step.num)}
                       className={`btn btn-sm ${isDone ? 'btn-secondary' : 'btn-primary'}`}
                       style={{ borderRadius: 'var(--radius-full)' }}
                     >
-                      {isDone ? 'Completed ✓ (Click to undo)' : `Mark Step ${stepNum} Complete`}
+                      {isDone ? 'Completed ✓ (Click to undo)' : `Mark Step ${step.num} Complete`}
                     </button>
                   </div>
                 </section>

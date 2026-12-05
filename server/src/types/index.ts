@@ -76,6 +76,7 @@ export interface Post {
   readingTimeMinutes: number;
   viewsCount: number;
   clapsCount: number;
+  commentsCount?: number;
   authorId: string;
   tags?: string[];
   config?: Record<string, unknown>;

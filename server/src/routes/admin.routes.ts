@@ -2,13 +2,20 @@ import { FastifyInstance } from 'fastify';
 import { AdminController } from '../controllers/admin.controller.js';
 import { authPreHandler } from '../middleware/auth.middleware.js';
 import { adminPreHandler } from '../middleware/admin.middleware.js';
-import { validateBody } from '../middleware/validate.middleware.js';
+import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import { adminLoginSchema } from '../validators/auth.validator.js';
+import { uuidIdParamSchema, paginationQuerySchema } from '../validators/post.validator.js';
 
 export const registerAdminRoutes = (fastify: FastifyInstance, adminController: AdminController): void => {
   fastify.post(
     '/login',
     {
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: '1 minute',
+        },
+      },
       preHandler: validateBody(adminLoginSchema),
       schema: {
         description: 'Admin login',
@@ -21,7 +28,7 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
   fastify.get(
     '/users',
     {
-      preHandler: [authPreHandler, adminPreHandler],
+      preHandler: [authPreHandler, adminPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get all registered users',
         tags: ['Admin'],
@@ -33,7 +40,7 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
   fastify.delete(
     '/:id/delete/user',
     {
-      preHandler: [authPreHandler, adminPreHandler],
+      preHandler: [authPreHandler, adminPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Delete user by ID',
         tags: ['Admin'],
@@ -45,9 +52,9 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
   fastify.get(
     '/:id/posts',
     {
-      preHandler: [authPreHandler],
+      preHandler: [authPreHandler, adminPreHandler, validateParams(uuidIdParamSchema), validateQuery(paginationQuerySchema)],
       schema: {
-        description: 'Get all posts written by specific user',
+        description: 'Get all posts written by specific user (Admin only)',
         tags: ['Admin'],
       },
     },
@@ -57,7 +64,7 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
   fastify.get(
     '/posts',
     {
-      preHandler: [authPreHandler, adminPreHandler],
+      preHandler: [authPreHandler, adminPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get all platform posts',
         tags: ['Admin'],
@@ -69,7 +76,7 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
   fastify.get(
     '/contacts',
     {
-      preHandler: [authPreHandler, adminPreHandler],
+      preHandler: [authPreHandler, adminPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get all contact messages',
         tags: ['Admin'],
@@ -81,7 +88,7 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
   fastify.delete(
     '/:id/delete/msg',
     {
-      preHandler: [authPreHandler, adminPreHandler],
+      preHandler: [authPreHandler, adminPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Delete contact message by ID',
         tags: ['Admin'],

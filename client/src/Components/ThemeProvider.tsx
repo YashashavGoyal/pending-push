@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect } from 'react';
+import { useLocalStorageValue, setLocalStorageValue, useIsClient } from '@/lib/storage-store';
 
 type Theme = 'light' | 'dark';
 
@@ -17,28 +18,23 @@ const ThemeContext = createContext<ThemeContextType>({
 const THEME_KEY = 'pending-push-theme';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>('light');
-  const [mounted, setMounted] = useState(false);
+  const isClient = useIsClient();
+  const storedTheme = useLocalStorageValue(THEME_KEY, '');
+
+  let theme: Theme = 'light';
+  if (storedTheme === 'dark' || storedTheme === 'light') {
+    theme = storedTheme;
+  } else if (isClient && typeof window !== 'undefined') {
+    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
 
   useEffect(() => {
-    const saved = localStorage.getItem(THEME_KEY) as Theme;
-    if (saved === 'dark' || saved === 'light') {
-      setTheme(saved);
-      document.documentElement.setAttribute('data-theme', saved);
-    } else {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const initial = prefersDark ? 'dark' : 'light';
-      setTheme(initial);
-      document.documentElement.setAttribute('data-theme', initial);
-    }
-    setMounted(true);
-  }, []);
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    localStorage.setItem(THEME_KEY, next);
-    document.documentElement.setAttribute('data-theme', next);
+    setLocalStorageValue(THEME_KEY, next);
   };
 
   return (

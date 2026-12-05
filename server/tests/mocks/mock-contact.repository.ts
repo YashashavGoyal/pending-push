@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { IContactRepository, CreateContactData } from '../../src/repositories/interfaces/contact.repository.interface.js';
 import { ContactMessage, PaginatedQuery, PaginatedResult } from '../../src/types/index.js';
 
@@ -5,7 +6,7 @@ export class MockContactRepository implements IContactRepository {
   public contacts: Map<string, ContactMessage> = new Map();
 
   public async create(data: CreateContactData): Promise<ContactMessage> {
-    const id = `msg_${Date.now()}`;
+    const id = randomUUID();
     const msg: ContactMessage = {
       id,
       name: data.name,

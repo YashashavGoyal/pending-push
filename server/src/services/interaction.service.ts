@@ -25,7 +25,7 @@ export class InteractionService {
   // ================= CLAPS =================
   public async clapPost(postId: string, userId: string, increment = 1): Promise<ClapResult> {
     const post = await this.postRepository.findById(postId);
-    if (!post) {
+    if (!post || !post.published) {
       throw new NotFoundError('Post not found');
     }
 
@@ -53,7 +53,7 @@ export class InteractionService {
   // ================= BOOKMARKS =================
   public async toggleBookmark(postId: string, userId: string): Promise<{ bookmarked: boolean }> {
     const post = await this.postRepository.findById(postId);
-    if (!post) {
+    if (!post || !post.published) {
       throw new NotFoundError('Post not found');
     }
 
@@ -181,8 +181,15 @@ export class InteractionService {
   // ================= COMMENTS =================
   public async addComment(postId: string, authorId: string, input: CreateCommentInput): Promise<CommentItem> {
     const post = await this.postRepository.findById(postId);
-    if (!post) {
+    if (!post || !post.published) {
       throw new NotFoundError('Post not found');
+    }
+
+    if (input.parentId) {
+      const parentComment = await this.interactionRepository.findCommentById(input.parentId);
+      if (!parentComment || parentComment.postId !== postId) {
+        throw new BadRequestError('Parent comment not found on this post');
+      }
     }
 
     const comment = await this.interactionRepository.createComment({
@@ -217,7 +224,7 @@ export class InteractionService {
 
   public async getComments(postId: string): Promise<CommentItem[]> {
     const post = await this.postRepository.findById(postId);
-    if (!post) {
+    if (!post || !post.published) {
       throw new NotFoundError('Post not found');
     }
 

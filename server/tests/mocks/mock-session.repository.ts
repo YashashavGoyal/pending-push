@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ISessionRepository, CreateSessionData } from '../../src/repositories/interfaces/session.repository.interface.js';
 import { UserSession } from '../../src/types/index.js';
 
@@ -5,7 +6,7 @@ export class MockSessionRepository implements ISessionRepository {
   public sessions: Map<string, UserSession> = new Map();
 
   public async create(data: CreateSessionData): Promise<UserSession> {
-    const id = `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const id = randomUUID();
     const now = new Date();
 
     const session: UserSession = {
@@ -28,7 +29,10 @@ export class MockSessionRepository implements ISessionRepository {
 
   public async findByTokenHash(tokenHash: string): Promise<UserSession | null> {
     for (const s of this.sessions.values()) {
-      if (s.tokenHash === tokenHash) {
+      const rotatedHashes = Array.isArray((s.metadata as any)?.rotatedHashes)
+        ? ((s.metadata as any).rotatedHashes as string[])
+        : [];
+      if (s.tokenHash === tokenHash || rotatedHashes.includes(tokenHash)) {
         return s;
       }
     }
@@ -40,9 +44,10 @@ export class MockSessionRepository implements ISessionRepository {
   }
 
   public async findByUserId(userId: string): Promise<UserSession[]> {
+    const now = new Date();
     const results: UserSession[] = [];
     for (const s of this.sessions.values()) {
-      if (s.userId === userId && !s.isRevoked) {
+      if (s.userId === userId && !s.isRevoked && s.expiresAt > now) {
         results.push(s);
       }
     }
@@ -51,20 +56,32 @@ export class MockSessionRepository implements ISessionRepository {
 
   public async rotateToken(
     sessionId: string,
+    currentTokenHash: string,
     newTokenHash: string,
     newExpiresAt: Date,
     ipAddress?: string
-  ): Promise<void> {
+  ): Promise<boolean> {
     const session = this.sessions.get(sessionId);
-    if (session) {
-      session.tokenHash = newTokenHash;
-      session.expiresAt = newExpiresAt;
-      session.lastActiveAt = new Date();
-      if (ipAddress) {
-        session.ipAddress = ipAddress;
-      }
-      this.sessions.set(sessionId, session);
+    if (!session || session.isRevoked || session.tokenHash !== currentTokenHash) {
+      return false;
     }
+
+    const prevRotated = Array.isArray((session.metadata as any)?.rotatedHashes)
+      ? ((session.metadata as any).rotatedHashes as string[])
+      : [];
+
+    session.metadata = {
+      ...session.metadata,
+      rotatedHashes: [...prevRotated, currentTokenHash],
+    };
+    session.tokenHash = newTokenHash;
+    session.expiresAt = newExpiresAt;
+    session.lastActiveAt = new Date();
+    if (ipAddress) {
+      session.ipAddress = ipAddress;
+    }
+    this.sessions.set(sessionId, session);
+    return true;
   }
 
   public async revokeById(sessionId: string): Promise<boolean> {

@@ -3,9 +3,21 @@ import { notFound } from 'next/navigation';
 import { fetchPostBySlug } from '@/lib/api';
 import StoryInteractions from '@/Components/StoryInteractions';
 import StoryComments from '@/Components/StoryComments';
+import MarkdownRenderer from '@/Components/MarkdownRenderer';
+
+export const dynamic = 'force-dynamic';
 
 interface ArticlePageProps {
   params: Promise<{ slug: string }>;
+}
+
+export async function generateMetadata({ params }: ArticlePageProps) {
+  const { slug } = await params;
+  const post = await fetchPostBySlug(slug);
+  return {
+    title: `${post?.title || 'Article'} — Pending Push`,
+    description: post?.summary || 'Long-form engineering essays on systems architecture and software craft.',
+  };
 }
 
 export default async function ArticleReaderPage({ params }: ArticlePageProps) {
@@ -70,27 +82,11 @@ export default async function ArticleReaderPage({ params }: ArticlePageProps) {
           </header>
 
           {/* Prose Reading Content */}
-          <div className="prose" style={{ fontSize: '1.125rem', lineHeight: 1.85, color: 'var(--text-main)' }}>
+          <div style={{ fontSize: '1.125rem', lineHeight: 1.85, color: 'var(--text-main)' }}>
             {post.content ? (
-              post.content.split('\n\n').map((paragraph, idx) => {
-                const trimmed = paragraph.trim();
-                if (trimmed.startsWith('## ')) {
-                  return <h2 key={idx}>{trimmed.replace('## ', '')}</h2>;
-                }
-                if (trimmed.startsWith('> ')) {
-                  return <blockquote key={idx}>{trimmed.replace('> ', '')}</blockquote>;
-                }
-                if (trimmed.startsWith('```')) {
-                  return (
-                    <pre key={idx} className="code-pre" style={{ margin: 'var(--space-4) 0' }}>
-                      <code>{trimmed.replace(/```[a-z]*\n?/g, '')}</code>
-                    </pre>
-                  );
-                }
-                return <p key={idx}>{trimmed}</p>;
-              })
+              <MarkdownRenderer content={post.content} headingIdMode="slug" />
             ) : (
-              <p>{post.summary || 'No further content available for this story.'}</p>
+              <p className="prose">{post.summary || 'No further content available for this story.'}</p>
             )}
           </div>
 

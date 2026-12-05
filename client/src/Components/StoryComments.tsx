@@ -13,38 +13,51 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
   const { user, token, isAuthenticated } = useAuth();
 
   const [comments, setComments] = useState<CommentItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedPostId, setLoadedPostId] = useState<string | null>(null);
   const [newContent, setNewContent] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyContent, setReplyContent] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const loading = loadedPostId !== postId;
 
   useEffect(() => {
+    let active = true;
     fetchComments(postId).then(data => {
-      setComments(data);
-      setLoading(false);
+      if (active) {
+        setComments(data);
+        setLoadedPostId(postId);
+        setErrorMsg(null);
+      }
     });
+    return () => {
+      active = false;
+    };
   }, [postId]);
 
   const totalCount = comments.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0);
 
   const handlePostTopComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newContent.trim()) return;
+    if (!newContent.trim() || !isAuthenticated) return;
 
     setSubmitting(true);
+    setErrorMsg(null);
     const res = await addComment(postId, newContent.trim(), null, token);
     if (res.success && res.comment) {
-      setComments([res.comment, ...comments]);
+      setComments(prev => [res.comment!, ...prev]);
       setNewContent('');
+    } else {
+      setErrorMsg(res.message || 'Unable to post comment. Please try again.');
     }
     setSubmitting(false);
   };
 
   const handlePostReply = async (parentId: string) => {
-    if (!replyContent.trim()) return;
+    if (!replyContent.trim() || !isAuthenticated) return;
 
     setSubmitting(true);
+    setErrorMsg(null);
     const res = await addComment(postId, replyContent.trim(), parentId, token);
     if (res.success && res.comment) {
       setComments(prev =>
@@ -60,12 +73,19 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
       );
       setReplyContent('');
       setReplyingToId(null);
+    } else {
+      setErrorMsg(res.message || 'Unable to post reply.');
     }
     setSubmitting(false);
   };
 
   const handleDelete = async (commentId: string, parentId?: string | null) => {
-    await deleteComment(commentId, token);
+    setErrorMsg(null);
+    const ok = await deleteComment(commentId, token);
+    if (!ok) {
+      setErrorMsg('Unable to delete comment.');
+      return;
+    }
     if (parentId) {
       setComments(prev =>
         prev.map(c => {
@@ -81,6 +101,11 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
     } else {
       setComments(prev => prev.filter(c => c.id !== commentId));
     }
+  };
+
+  const canDeleteComment = (authorId: string, authorUsername: string) => {
+    if (!user) return false;
+    return user.role === 'admin' || user.id === authorId || user.username === authorUsername;
   };
 
   return (
@@ -102,55 +127,82 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
       </div>
 
       {/* Top Comment Box */}
+      {errorMsg && (
+        <div
+          style={{
+            padding: '0.65rem 0.9rem',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--accent-rose-subtle)',
+            color: 'var(--accent-rose)',
+            fontSize: '0.85rem',
+            fontWeight: 600,
+            marginBottom: 'var(--space-4)',
+          }}
+        >
+          {errorMsg}
+        </div>
+      )}
+
       <div className="card" style={{ padding: 'var(--space-5)', marginBottom: 'var(--space-6)', borderRadius: 'var(--radius-lg)' }}>
-        <form onSubmit={handlePostTopComment}>
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
-            <img
-              src={user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'}
-              alt={user?.name || 'You'}
-              style={{ width: '2.25rem', height: '2.25rem', borderRadius: 'var(--radius-full)', border: '2px solid var(--brand-terracotta)', flexShrink: 0 }}
-            />
-            <div style={{ flex: 1 }}>
-              <textarea
-                value={newContent}
-                onChange={(e) => setNewContent(e.target.value)}
-                placeholder="What are your thoughts on this RFC or benchmark? Leave an engineering note..."
-                rows={3}
-                style={{
-                  width: '100%',
-                  padding: '0.75rem',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-subtle)',
-                  backgroundColor: 'var(--bg-subtle)',
-                  color: 'var(--text-main)',
-                  fontSize: '0.9rem',
-                  lineHeight: 1.6,
-                  resize: 'vertical',
-                  outline: 'none',
-                  fontFamily: 'inherit'
-                }}
+        {!isAuthenticated ? (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+            <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+              Sign in to join the engineering discussion and leave feedback.
+            </span>
+            <Link href="/login" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
+              Sign in to comment &rarr;
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handlePostTopComment}>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
+              <img
+                src={user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80'}
+                alt={user?.name || 'You'}
+                style={{ width: '2.25rem', height: '2.25rem', borderRadius: 'var(--radius-full)', border: '2px solid var(--brand-terracotta)', flexShrink: 0, objectFit: 'cover' }}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Supports markdown formatting
-                </span>
-                <button
-                  type="submit"
-                  disabled={submitting || !newContent.trim()}
-                  className="btn btn-primary btn-sm"
+              <div style={{ flex: 1 }}>
+                <textarea
+                  value={newContent}
+                  onChange={(e) => setNewContent(e.target.value)}
+                  placeholder="What are your thoughts on this RFC or benchmark? Leave an engineering note..."
+                  rows={3}
                   style={{
-                    borderRadius: 'var(--radius-full)',
-                    padding: '0.35rem 1rem',
-                    fontWeight: 700,
-                    opacity: !newContent.trim() ? 0.5 : 1
+                    width: '100%',
+                    padding: '0.75rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-main)',
+                    fontSize: '0.9rem',
+                    lineHeight: 1.6,
+                    resize: 'vertical',
+                    outline: 'none',
+                    fontFamily: 'inherit'
                   }}
-                >
-                  {submitting ? 'Posting...' : 'Post Thought'}
-                </button>
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Plain-text technical commentary
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={submitting || !newContent.trim()}
+                    className="btn btn-primary btn-sm"
+                    style={{
+                      borderRadius: 'var(--radius-full)',
+                      padding: '0.35rem 1rem',
+                      fontWeight: 700,
+                      opacity: !newContent.trim() ? 0.5 : 1
+                    }}
+                  >
+                    {submitting ? 'Posting...' : 'Post Thought'}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        </form>
+          </form>
+        )}
       </div>
 
       {/* Comments List */}
@@ -193,7 +245,7 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
                 </div>
 
                 {/* Delete button (if current author) */}
-                {(user?.username === comment.authorUsername || user?.role === 'admin') && (
+                {canDeleteComment(comment.authorId, comment.authorUsername) && (
                   <button
                     type="button"
                     onClick={() => handleDelete(comment.id)}
@@ -212,23 +264,25 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
               </div>
 
               {/* Action row (Reply trigger) */}
-              <div style={{ paddingLeft: '2.6rem', marginTop: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={() => setReplyingToId(replyingToId === comment.id ? null : comment.id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--brand-terracotta)',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    padding: 0
-                  }}
-                >
-                  {replyingToId === comment.id ? 'Cancel Reply' : '↩ Reply'}
-                </button>
-              </div>
+              {isAuthenticated && (
+                <div style={{ paddingLeft: '2.6rem', marginTop: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingToId(replyingToId === comment.id ? null : comment.id)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--brand-terracotta)',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    {replyingToId === comment.id ? 'Cancel Reply' : '↩ Reply'}
+                  </button>
+                </div>
+              )}
 
               {/* Inline Reply Input Box */}
               {replyingToId === comment.id && (
@@ -293,7 +347,7 @@ export default function StoryComments({ postId }: StoryCommentsProps) {
                           </span>
                         </div>
 
-                        {(user?.username === reply.authorUsername || user?.role === 'admin') && (
+                        {canDeleteComment(reply.authorId, reply.authorUsername) && (
                           <button
                             type="button"
                             onClick={() => handleDelete(reply.id, comment.id)}

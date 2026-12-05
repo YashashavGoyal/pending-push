@@ -2,7 +2,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import StoryInteractions from '@/Components/StoryInteractions';
 import StoryComments from '@/Components/StoryComments';
+import MarkdownRenderer from '@/Components/MarkdownRenderer';
 import { fetchPostBySlug } from '@/lib/api';
+
+export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -101,30 +104,11 @@ export default async function DevLogDetailPage({ params }: PageProps) {
             </header>
 
             {/* Technical Content */}
-            <div className="prose">
+            <div>
               {post.content ? (
-                post.content.split('\n\n').map((block, idx) => {
-                  const trimmed = block.trim();
-                  if (trimmed.startsWith('## ')) {
-                    const id = trimmed.replace('## ', '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                    return <h2 id={id} key={idx}>{trimmed.replace('## ', '')}</h2>;
-                  }
-                  if (trimmed.startsWith('> ')) {
-                    return <blockquote key={idx}>{trimmed.replace('> ', '')}</blockquote>;
-                  }
-                  if (trimmed.startsWith('```')) {
-                    return (
-                      <div key={idx} className="code-container" style={{ margin: 'var(--space-4) 0' }}>
-                        <pre className="code-pre">
-                          <code>{trimmed.replace(/```[a-z]*\n?/g, '')}</code>
-                        </pre>
-                      </div>
-                    );
-                  }
-                  return <p key={idx}>{trimmed}</p>;
-                })
+                <MarkdownRenderer content={post.content} headingIdMode="slug" />
               ) : (
-                <p>{post.summary || 'No further notes provided for this dev log.'}</p>
+                <p className="prose">{post.summary || 'No further notes provided for this dev log.'}</p>
               )}
             </div>
 

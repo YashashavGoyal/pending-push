@@ -37,6 +37,7 @@ export interface FeedFilterQuery extends PaginatedQuery {
   format?: PostFormat;
   authorId?: string;
   tag?: string;
+  includeUnpublished?: boolean;
 }
 
 export interface IPostRepository {

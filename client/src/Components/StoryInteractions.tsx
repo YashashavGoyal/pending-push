@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { clapPost, toggleBookmark } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useLocalStorageValue, setLocalStorageValue } from '@/lib/storage-store';
 
 interface StoryInteractionsProps {
   postId: string;
@@ -17,63 +18,129 @@ export default function StoryInteractions({
   postId,
   initialRelates,
   slug,
-  title,
   showShare = true,
   layout = 'bar',
 }: StoryInteractionsProps) {
   const { token, isAuthenticated } = useAuth();
 
-  const [relates, setRelates] = useState(initialRelates);
-  const [userClaps, setUserClaps] = useState(0);
-  const [isBookmarked, setIsBookmarked] = useState(false);
+  const clapsKey = `claps_${postId}`;
+  const rawClaps = useLocalStorageValue(clapsKey, '0');
+  const rawBookmarks = useLocalStorageValue('my_bookmarks', '[]');
+
+  const userClaps = useMemo(() => {
+    const parsed = parseInt(rawClaps || '0', 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }, [rawClaps]);
+
+  const isBookmarked = useMemo(() => {
+    try {
+      const bookmarks: string[] = JSON.parse(rawBookmarks || '[]');
+      return Array.isArray(bookmarks) && (bookmarks.includes(postId) || Boolean(slug && bookmarks.includes(slug)));
+    } catch {
+      return false;
+    }
+  }, [rawBookmarks, postId, slug]);
+
+  const [relatesState, setRelatesState] = useState<{ postId: string; count: number }>({
+    postId,
+    count: initialRelates,
+  });
+  const relates = relatesState.postId === postId ? relatesState.count : initialRelates;
+
   const [burstCount, setBurstCount] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [errorState, setErrorState] = useState<{ postId: string; message: string | null }>({
+    postId,
+    message: null,
+  });
+  const actionError = errorState.postId === postId ? errorState.message : null;
+  const setActionError = (message: string | null) => setErrorState({ postId, message });
 
-  // Load initial local bookmark & clap states
+  const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const storedClaps = parseInt(localStorage.getItem(`claps_${postId}`) || '0', 10);
-      setUserClaps(storedClaps);
-
-      const bookmarks: string[] = JSON.parse(localStorage.getItem('my_bookmarks') || '[]');
-      if (bookmarks.includes(postId) || (slug && bookmarks.includes(slug))) {
-        setIsBookmarked(true);
-      }
-    }
-  }, [postId, slug]);
+    return () => {
+      if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Handle clapping
   const handleClap = async () => {
-    if (userClaps >= 50) return; // Medium-style max 50 claps cap
+    if (!isAuthenticated) {
+      setActionError('Sign in to clap for this story.');
+      return;
+    }
+    if (userClaps >= 50) return;
 
-    // Optimistic UI updates
+    setActionError(null);
+    const prevUserClaps = userClaps;
+    const prevRelates = relates;
     const nextUserClaps = userClaps + 1;
-    setUserClaps(nextUserClaps);
-    setRelates(prev => prev + 1);
 
-    // Burst visual animation indicator
+    setLocalStorageValue(clapsKey, String(nextUserClaps));
+    setRelatesState({ postId, count: prevRelates + 1 });
     setBurstCount(nextUserClaps);
-    setTimeout(() => setBurstCount(null), 1200);
+    if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+    burstTimerRef.current = setTimeout(() => setBurstCount(null), 1200);
 
-    await clapPost(postId, 1, token);
+    const res = await clapPost(postId, 1, token);
+    if (res.success) {
+      const serverUserClaps = res.userClaps ?? nextUserClaps;
+      setLocalStorageValue(clapsKey, String(serverUserClaps));
+      if (typeof res.totalClaps === 'number') {
+        setRelatesState({ postId, count: res.totalClaps });
+      }
+    } else {
+      setLocalStorageValue(clapsKey, String(prevUserClaps));
+      setRelatesState({ postId, count: prevRelates });
+      setActionError(res.message || 'Unable to save clap.');
+    }
   };
 
   // Handle bookmarking
   const handleBookmark = async () => {
-    const nextState = !isBookmarked;
-    setIsBookmarked(nextState);
-    await toggleBookmark(postId, token);
+    if (!isAuthenticated) {
+      setActionError('Sign in to bookmark stories.');
+      return;
+    }
+
+    setActionError(null);
+    let current: string[] = [];
+    try {
+      const parsed = JSON.parse(rawBookmarks || '[]');
+      if (Array.isArray(parsed)) current = parsed;
+    } catch {}
+
+    const prevRaw = JSON.stringify(current);
+    const optimisticBookmarked = !isBookmarked;
+    const optimisticList = optimisticBookmarked
+      ? Array.from(new Set([...current, postId]))
+      : current.filter(id => id !== postId && id !== slug);
+    setLocalStorageValue('my_bookmarks', JSON.stringify(optimisticList));
+
+    const res = await toggleBookmark(postId, token);
+    if (res.success) {
+      const confirmedList = res.bookmarked
+        ? Array.from(new Set([...current, postId]))
+        : current.filter(id => id !== postId && id !== slug);
+      setLocalStorageValue('my_bookmarks', JSON.stringify(confirmedList));
+    } else {
+      setLocalStorageValue('my_bookmarks', prevRaw);
+      setActionError(res.message || 'Unable to update bookmark.');
+    }
   };
 
   // Handle share / copy link
-  const handleShare = () => {
-    if (typeof window !== 'undefined') {
-      const url = window.location.href;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(url);
+  const handleShare = async () => {
+    if (typeof window !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
         setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2000);
-      }
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedLink(false), 2000);
+      } catch {}
     }
   };
 
@@ -207,6 +274,11 @@ export default function StoryInteractions({
         )}
 
       </div>
+      {actionError && (
+        <span style={{ fontSize: '0.775rem', color: 'var(--accent-rose)', fontWeight: 600 }}>
+          {actionError}
+        </span>
+      )}
     </div>
   );
 }

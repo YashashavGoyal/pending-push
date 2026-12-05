@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePost, normalizeTutorial, normalizeConfession } from '../lib/api.ts';
+import { normalizePost, normalizeTutorial, normalizeConfession, normalizeComment } from '../lib/api.ts';
+import { parseMarkdownBlocks, isSafeHref } from '../lib/markdown-utils.ts';
 
 // ----------------------------------------------------
 // 1. DATA NORMALIZATION (DB -> CLIENT)
@@ -360,4 +361,88 @@ test('Dynamic Readers: Content blocks parse headers, quotes, and code blocks cor
 
   assert.equal(blocks[2].startsWith('```'), true);
   assert.equal(blocks[3], 'Standard paragraph content.');
+});
+
+// ----------------------------------------------------
+// 10. COMMENT NORMALIZATION & SHARED MARKDOWN TOKENIZER
+// ----------------------------------------------------
+test('Comments: normalizeComment maps nested author fields and recursive replies', () => {
+  const rawComment = {
+    id: 'cmt-1',
+    postId: 'post-1',
+    authorId: 'u-1',
+    content: 'Root reply check',
+    parentId: null,
+    createdAt: '2026-11-20T12:00:00.000Z',
+    author: {
+      id: 'u-1',
+      name: 'Grace Hopper',
+      username: 'ghopper',
+      avatarUrl: 'https://example.com/grace.jpg',
+    },
+    replies: [
+      {
+        id: 'cmt-2',
+        postId: 'post-1',
+        authorId: 'u-2',
+        content: 'Nested child reply',
+        parentId: 'cmt-1',
+        createdAt: '2026-11-20T12:05:00.000Z',
+        author: {
+          name: 'Ada Lovelace',
+          username: 'ada',
+        },
+      },
+    ],
+  };
+
+  const normalized = normalizeComment(rawComment);
+  assert.equal(normalized.authorName, 'Grace Hopper');
+  assert.equal(normalized.authorUsername, 'ghopper');
+  assert.equal(normalized.authorAvatar, 'https://example.com/grace.jpg');
+  assert.equal(normalized.replies?.length, 1);
+  assert.equal(normalized.replies?.[0].authorName, 'Ada Lovelace');
+  assert.equal(normalized.replies?.[0].parentId, 'cmt-1');
+});
+
+test('Markdown Utils: parseMarkdownBlocks handles CRLF, single-line fences, lists, and heading splits', () => {
+  const md = [
+    '## Overview\r\nImmediate body line right below heading.\r\n',
+    '```ts const x = 42;```',
+    '- First item\r\n- Second item\r\n',
+    '1. Step one\r\n2. Step two',
+  ].join('\r\n\r\n');
+
+  const blocks = parseMarkdownBlocks(md);
+  assert.equal(blocks[0].type, 'heading');
+  assert.equal(blocks[1].type, 'paragraph');
+  if (blocks[1].type === 'paragraph') {
+    assert.equal(blocks[1].text, 'Immediate body line right below heading.');
+  }
+  assert.equal(blocks[2].type, 'code');
+  if (blocks[2].type === 'code') {
+    assert.equal(blocks[2].lang, 'ts');
+    assert.equal(blocks[2].content, 'const x = 42;');
+  }
+  assert.equal(blocks[3].type, 'list');
+  if (blocks[3].type === 'list') {
+    assert.equal(blocks[3].ordered, false);
+    assert.deepEqual(blocks[3].items, ['First item', 'Second item']);
+  }
+  assert.equal(blocks[4].type, 'list');
+  if (blocks[4].type === 'list') {
+    assert.equal(blocks[4].ordered, true);
+    assert.deepEqual(blocks[4].items, ['Step one', 'Step two']);
+  }
+});
+
+test('Markdown Utils: isSafeHref blocks javascript/data URIs and permits safe protocols', () => {
+  assert.equal(isSafeHref('https://example.com/docs'), true);
+  assert.equal(isSafeHref('http://localhost:3000/test'), true);
+  assert.equal(isSafeHref('/articles/my-post'), true);
+  assert.equal(isSafeHref('#section-1'), true);
+  assert.equal(isSafeHref('mailto:dev@example.com'), true);
+  assert.equal(isSafeHref('javascript:alert(1)'), false);
+  assert.equal(isSafeHref('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeHref('vbscript:msgbox(1)'), false);
 });

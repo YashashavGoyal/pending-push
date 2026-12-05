@@ -54,6 +54,8 @@ export class OmniSocketClient {
   private socket: Socket | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private currentToken: string | null = null;
+  private shutdownListeners = new WeakMap<(message: string) => void, (payload: { message: string }) => void>();
+  private readonly ACK_TIMEOUT_MS = 10000;
 
   constructor(private options: OmniSocketClientOptions) {
     if ('token' in options && options.token) {
@@ -123,15 +125,14 @@ export class OmniSocketClient {
       }
     };
 
-    return new Promise(async (resolve, reject) => {
-      try {
-        // Resolve initial auth payload to validate tokenProvider early
-        await resolveAuthPayload();
-      } catch (err) {
-        return reject(err);
-      }
+    await resolveAuthPayload();
 
-      this.socket = io(this.options.url, {
+    if (this.socket) {
+      this.disconnect();
+    }
+
+    return new Promise((resolve, reject) => {
+      const socket = io(this.options.url, {
         transports: this.options.transports || ['websocket'],
         auth: (cb) => {
           resolveAuthPayload()
@@ -139,16 +140,49 @@ export class OmniSocketClient {
             .catch(() => cb({}));
         },
       });
+      this.socket = socket;
 
-      this.socket.on('connect', () => {
+      const onConnect = () => {
+        socket.off('connect_error', onConnectError);
         if (this.options.autoHeartbeat !== false) {
           this.startHeartbeatTimer();
         }
         resolve();
-      });
+      };
 
-      this.socket.on('connect_error', (err) => {
+      const onConnectError = (err: Error) => {
+        socket.off('connect', onConnect);
         reject(err);
+      };
+
+      socket.once('connect', onConnect);
+      socket.once('connect_error', onConnectError);
+    });
+  }
+
+  private emitWithAck(event: string, ...args: unknown[]): Promise<AckEnvelope> {
+    return new Promise((resolve, reject) => {
+      if (!this.socket || !this.isConnected()) {
+        return reject(new Error('OmniSocketClient is not connected'));
+      }
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`OmniSocket ack timeout for event '${event}'`));
+        }
+      }, this.ACK_TIMEOUT_MS);
+
+      this.socket.emit(event, ...args, (response: AckEnvelope) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (response && response.status === 'error') {
+          reject(new Error(response.message || `Failed to emit '${event}'`));
+        } else {
+          resolve(response);
+        }
       });
     });
   }
@@ -171,48 +205,21 @@ export class OmniSocketClient {
    * Join a room within your application space
    */
   public joinRoom(roomId: string): Promise<AckEnvelope> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) return reject(new Error('OmniSocketClient is not connected'));
-      this.socket.emit('room:join', { roomId }, (response: AckEnvelope) => {
-        if (response && response.status === 'error') {
-          reject(new Error(response.message || 'Failed to join room'));
-        } else {
-          resolve(response);
-        }
-      });
-    });
+    return this.emitWithAck('room:join', { roomId });
   }
 
   /**
    * Leave a room
    */
   public leaveRoom(roomId: string): Promise<AckEnvelope> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) return reject(new Error('OmniSocketClient is not connected'));
-      this.socket.emit('room:leave', { roomId }, (response: AckEnvelope) => {
-        if (response && response.status === 'error') {
-          reject(new Error(response.message || 'Failed to leave room'));
-        } else {
-          resolve(response);
-        }
-      });
-    });
+    return this.emitWithAck('room:leave', { roomId });
   }
 
   /**
    * Broadcast an event to members in a room
    */
   public broadcastToRoom(roomId: string, event: string, data: any, includeSelf = false): Promise<AckEnvelope> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) return reject(new Error('OmniSocketClient is not connected'));
-      this.socket.emit('room:broadcast', { roomId, event, data, includeSelf }, (response: AckEnvelope) => {
-        if (response && response.status === 'error') {
-          reject(new Error(response.message || 'Failed to broadcast to room'));
-        } else {
-          resolve(response);
-        }
-      });
-    });
+    return this.emitWithAck('room:broadcast', { roomId, event, data, includeSelf });
   }
 
   /**
@@ -225,20 +232,7 @@ export class OmniSocketClient {
     payload: any,
     includeSelf = false
   ): Promise<AckEnvelope> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) return reject(new Error('OmniSocketClient is not connected'));
-      this.socket.emit(
-        'event:emit',
-        { targetType, targetId, eventName, payload, includeSelf },
-        (response: AckEnvelope) => {
-          if (response && response.status === 'error') {
-            reject(new Error(response.message || `Failed to emit event ${eventName}`));
-          } else {
-            resolve(response);
-          }
-        }
-      );
-    });
+    return this.emitWithAck('event:emit', { targetType, targetId, eventName, payload, includeSelf });
   }
 
   /**
@@ -269,6 +263,12 @@ export class OmniSocketClient {
    */
   public off(event: string, callback?: (...args: any[]) => void): void {
     if (!this.socket) return;
+    if (event === 'server:shutdown' && callback && this.shutdownListeners.has(callback as (msg: string) => void)) {
+      const wrapped = this.shutdownListeners.get(callback as (msg: string) => void);
+      this.socket.off(event, wrapped);
+      this.shutdownListeners.delete(callback as (msg: string) => void);
+      return;
+    }
     this.socket.off(event, callback);
   }
 
@@ -276,20 +276,7 @@ export class OmniSocketClient {
    * Update presence status (e.g. online, busy, away)
    */
   public updatePresence(roomId: string, status: string, customStatusMessage?: string): Promise<AckEnvelope> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) return reject(new Error('OmniSocketClient is not connected'));
-      this.socket.emit(
-        'presence:update',
-        { roomId, status, customStatusMessage },
-        (response: AckEnvelope) => {
-          if (response && response.status === 'error') {
-            reject(new Error(response.message || 'Failed to update presence'));
-          } else {
-            resolve(response);
-          }
-        }
-      );
-    });
+    return this.emitWithAck('presence:update', { roomId, status, customStatusMessage });
   }
 
   /**
@@ -303,12 +290,7 @@ export class OmniSocketClient {
    * Send presence ping heartbeat
    */
   public ping(): Promise<AckEnvelope> {
-    return new Promise((resolve, reject) => {
-      if (!this.socket) return reject(new Error('OmniSocketClient is not connected'));
-      this.socket.emit('presence:ping', (response: AckEnvelope) => {
-        resolve(response);
-      });
-    });
+    return this.emitWithAck('presence:ping');
   }
 
   /**
@@ -316,9 +298,11 @@ export class OmniSocketClient {
    */
   public onShutdown(callback: (message: string) => void): void {
     if (!this.socket) return;
-    this.socket.on('server:shutdown', (payload: { message: string }) => {
-      callback(payload.message);
-    });
+    const wrapped = (payload: { message: string }) => {
+      callback(payload?.message || '');
+    };
+    this.shutdownListeners.set(callback, wrapped);
+    this.socket.on('server:shutdown', wrapped);
   }
 
   /**

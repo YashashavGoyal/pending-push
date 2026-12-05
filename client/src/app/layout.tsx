@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import { ThemeProvider } from '@/components/ThemeProvider';
+import { ThemeProvider } from '@/Components/ThemeProvider';
 import { AuthProvider } from '@/lib/auth-context';
-import Navbar from '@/components/Navbar';
-import Footer from '@/components/Footer';
+import Navbar from '@/Components/Navbar';
+import Footer from '@/Components/Footer';
 
 export const metadata: Metadata = {
   title: 'Pending Push — A Friendly Platform for Serious Engineering Craft',

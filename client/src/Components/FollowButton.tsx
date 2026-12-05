@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { toggleFollow } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useLocalStorageValue, setLocalStorageValue } from '@/lib/storage-store';
 
 interface FollowButtonProps {
   authorId: string;
@@ -15,30 +16,36 @@ export default function FollowButton({
   initialFollowers,
   onFollowersChange,
 }: FollowButtonProps) {
-  const { token, user } = useAuth();
-  const [isFollowing, setIsFollowing] = useState(false);
+  const { token, user, isAuthenticated } = useAuth();
+  const storageKey = `following_${authorId}`;
+  const storedValue = useLocalStorageValue(storageKey, 'false');
+  const isFollowing = storedValue === 'true';
   const [isHovering, setIsHovering] = useState(false);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(`following_${authorId}`) === 'true';
-      setIsFollowing(stored);
-    }
-  }, [authorId]);
-
   const handleToggle = async () => {
-    const nextState = !isFollowing;
-    setIsFollowing(nextState);
+    if (!isAuthenticated) return;
+
+    const prevState = isFollowing;
+    const nextState = !prevState;
+    setLocalStorageValue(storageKey, String(nextState));
 
     if (initialFollowers !== undefined && onFollowersChange) {
       onFollowersChange(nextState ? initialFollowers + 1 : Math.max(0, initialFollowers - 1));
     }
 
-    await toggleFollow(authorId, token);
+    const res = await toggleFollow(authorId, token);
+    if (res.success) {
+      setLocalStorageValue(storageKey, String(res.following));
+    } else {
+      setLocalStorageValue(storageKey, String(prevState));
+      if (initialFollowers !== undefined && onFollowersChange) {
+        onFollowersChange(initialFollowers);
+      }
+    }
   };
 
   // Don't show follow button for own profile
-  if (user && user.username === authorId) {
+  if (user && (user.username === authorId || user.id === authorId)) {
     return null;
   }
 

@@ -364,40 +364,85 @@ const runSeed = async () => {
       await db.insert(claps).values({ postId: nextjsArticleId, userId: adminId, count: 10 }).onConflictDoNothing();
     }
 
-    // Threaded Nested Comments
+    // Threaded Nested Comments (Idempotent lookup before insert)
     if (socketArticleId) {
-      const [rootComment] = await db
-        .insert(comments)
-        .values({
-          postId: socketArticleId,
-          authorId: sarahId,
-          content: 'The dual-mode authentication flow using ephemeral tokens solves the API key leak issue completely. Great writeup, Alex!',
-        })
-        .onConflictDoNothing()
-        .returning();
+      const rootContent =
+        'The dual-mode authentication flow using ephemeral tokens solves the API key leak issue completely. Great writeup, Alex!';
+      const replyContent =
+        'Thanks Sarah! The 1-hour TTL combined with room grant scoping makes it rock solid in production.';
 
-      if (rootComment) {
-        await db
+      const [existingRoot] = await db
+        .select({ id: comments.id })
+        .from(comments)
+        .where(
+          and(
+            eq(comments.postId, socketArticleId),
+            eq(comments.authorId, sarahId),
+            eq(comments.content, rootContent)
+          )
+        )
+        .limit(1);
+
+      let rootCommentId = existingRoot?.id;
+      if (!rootCommentId) {
+        const [insertedRoot] = await db
           .insert(comments)
           .values({
             postId: socketArticleId,
-            authorId: alexId,
-            parentId: rootComment.id,
-            content: 'Thanks Sarah! The 1-hour TTL combined with room grant scoping makes it rock solid in production.',
+            authorId: sarahId,
+            content: rootContent,
           })
-          .onConflictDoNothing();
+          .returning({ id: comments.id });
+        rootCommentId = insertedRoot?.id;
+      }
+
+      if (rootCommentId) {
+        const [existingReply] = await db
+          .select({ id: comments.id })
+          .from(comments)
+          .where(
+            and(
+              eq(comments.postId, socketArticleId),
+              eq(comments.authorId, alexId),
+              eq(comments.parentId, rootCommentId),
+              eq(comments.content, replyContent)
+            )
+          )
+          .limit(1);
+
+        if (!existingReply) {
+          await db.insert(comments).values({
+            postId: socketArticleId,
+            authorId: alexId,
+            parentId: rootCommentId,
+            content: replyContent,
+          });
+        }
       }
     }
 
     if (drizzleTutorialId) {
-      await db
-        .insert(comments)
-        .values({
+      const tutorialComment =
+        'Drizzle ORM with Neon serverless has cut our cold-start latency down to sub-15ms. Excellent guide!';
+      const [existingTutorialComment] = await db
+        .select({ id: comments.id })
+        .from(comments)
+        .where(
+          and(
+            eq(comments.postId, drizzleTutorialId),
+            eq(comments.authorId, marcusId),
+            eq(comments.content, tutorialComment)
+          )
+        )
+        .limit(1);
+
+      if (!existingTutorialComment) {
+        await db.insert(comments).values({
           postId: drizzleTutorialId,
           authorId: marcusId,
-          content: 'Drizzle ORM with Neon serverless has cut our cold-start latency down to sub-15ms. Excellent guide!',
-        })
-        .onConflictDoNothing();
+          content: tutorialComment,
+        });
+      }
     }
 
     // Follows Graph

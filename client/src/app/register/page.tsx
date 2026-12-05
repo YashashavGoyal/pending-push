@@ -32,6 +32,22 @@ export default function RegisterPage() {
   const [successMsg, setSuccessMsg] = useState('');
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showPolicyModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPolicyModal(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showPolicyModal]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -60,14 +76,13 @@ export default function RegisterPage() {
     setShowPolicyModal(true);
   };
 
-  // Track scroll position in the modal
+  // Track scroll position in the modal (unlocks checkbox without auto-accepting)
   const handlePolicyScroll = () => {
     if (!scrollContainerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
     // If scrolled within 50px of bottom
     if (scrollHeight - scrollTop <= clientHeight + 50) {
       setHasScrolledToBottom(true);
-      setAcceptedCheckbox(true);
     }
   };
 
@@ -76,7 +91,6 @@ export default function RegisterPage() {
       const { scrollHeight, clientHeight } = scrollContainerRef.current;
       if (scrollHeight <= clientHeight + 10) {
         setHasScrolledToBottom(true);
-        setAcceptedCheckbox(true);
       }
     }
   }, [showPolicyModal]);
@@ -92,9 +106,10 @@ export default function RegisterPage() {
 
     try {
       const res = await registerUser({
-        name: formData.username,
-        username: formData.username,
-        email: formData.email,
+        name: formData.username.trim(),
+        username: formData.username.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim() || undefined,
         password: formData.password,
         privacyPolicyAccepted: acceptedCheckbox
       });
@@ -105,7 +120,8 @@ export default function RegisterPage() {
 
         login(res.token, res.user);
 
-        setTimeout(() => {
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
           router.push('/dashboard');
         }, 1200);
       } else {
@@ -345,6 +361,9 @@ export default function RegisterPage() {
           onClick={() => setShowPolicyModal(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="policy-modal-title"
             style={{
               backgroundColor: 'var(--bg-card)',
               border: '1px solid var(--border-card)',
@@ -367,7 +386,7 @@ export default function RegisterPage() {
                   <span className="badge badge-dev">Step 2 of 2</span>
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Required Agreement</span>
                 </div>
-                <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+                <h2 id="policy-modal-title" style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
                   Review &amp; Accept Privacy Policy
                 </h2>
               </div>

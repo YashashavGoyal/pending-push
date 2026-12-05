@@ -1,20 +1,26 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { Confession } from '@/lib/types';
 import { createPost, fetchConfessions, clapPost } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 
+type ConfessionFilter = 'all' | 'incidents' | 'imposter' | 'career' | 'latenight';
+
 export default function ConfessionsPage() {
-  const { token } = useAuth();
+  const { token, isAuthenticated } = useAuth();
   const [confessions, setConfessions] = useState<Confession[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'incidents' | 'imposter' | 'career' | 'latenight'>('all');
+  const [activeFilter, setActiveFilter] = useState<ConfessionFilter>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [newAlias, setNewAlias] = useState('');
   const [newMessage, setNewMessage] = useState('');
   const [newCategory, setNewCategory] = useState<'incidents' | 'imposter' | 'career' | 'latenight'>('incidents');
   const [relatedIds, setRelatedIds] = useState<Record<string, boolean>>({});
+  const [actionError, setActionError] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     fetchConfessions().then(data => {
@@ -23,28 +29,59 @@ export default function ConfessionsPage() {
     });
   }, []);
 
-  const handleRelate = (id: string) => {
-    const isRelated = relatedIds[id];
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen]);
+
+  const handleRelate = async (id: string) => {
+    setActionError('');
+    if (!isAuthenticated) {
+      setActionError('Please sign in to send empathy claps to confessions.');
+      return;
+    }
+    if (relatedIds[id]) {
+      return;
+    }
+
     setConfessions(prev =>
-      prev.map(c => {
-        if (c.id === id) {
-          return {
-            ...c,
-            relates: isRelated ? Math.max(0, c.relates - 1) : c.relates + 1
-          };
-        }
-        return c;
-      })
+      prev.map(c => (c.id === id ? { ...c, relates: c.relates + 1 } : c))
     );
-    setRelatedIds(prev => ({ ...prev, [id]: !prev[id] }));
-    if (!isRelated) {
-      clapPost(id, 1, token).catch(() => {});
+    setRelatedIds(prev => ({ ...prev, [id]: true }));
+
+    const res = await clapPost(id, 1, token);
+    if (!res.success) {
+      setConfessions(prev =>
+        prev.map(c => (c.id === id ? { ...c, relates: Math.max(0, c.relates - 1) } : c))
+      );
+      setRelatedIds(prev => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      setActionError(res.message || 'Unable to record your reaction. Please try again.');
+    } else if (typeof res.totalClaps === 'number') {
+      setConfessions(prev =>
+        prev.map(c => (c.id === id ? { ...c, relates: res.totalClaps! } : c))
+      );
     }
   };
 
   const handleSubmitConfession = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMessage.trim()) return;
+
+    setSubmitError('');
+    if (!isAuthenticated || !token) {
+      setSubmitError('Please sign in first to post an anonymous confession.');
+      return;
+    }
 
     const categoryLabels: Record<string, string> = {
       incidents: 'Incidents & Production',
@@ -54,14 +91,31 @@ export default function ConfessionsPage() {
     };
 
     const aliasName = newAlias.trim() || 'Anonymous Developer';
+    setSubmitting(true);
 
-    const res = await createPost({
-      title: `Confession: ${newMessage.trim().slice(0, 40)}...`,
-      content: newMessage.trim(),
-      format: 'confession',
-      isAnonymous: true,
-      summary: newMessage.trim().slice(0, 140)
-    });
+    const res = await createPost(
+      {
+        title: `Confession: ${newMessage.trim().slice(0, 40)}${newMessage.trim().length > 40 ? '...' : ''}`,
+        content: newMessage.trim(),
+        format: 'confession',
+        status: 'published',
+        isAnonymous: true,
+        summary: newMessage.trim().slice(0, 140),
+        metadata: {
+          confessionCategory: newCategory,
+          avatarIcon: 'fox',
+          alias: aliasName,
+        }
+      },
+      token
+    );
+
+    setSubmitting(false);
+
+    if (!res.success) {
+      setSubmitError(res.message || 'Failed to publish anonymous confession. Please try again.');
+      return;
+    }
 
     const newConfession: Confession = {
       id: res.post?.id || `cf-${Date.now()}`,
@@ -71,13 +125,14 @@ export default function ConfessionsPage() {
       categoryLabel: categoryLabels[newCategory],
       message: newMessage.trim(),
       timeAgo: 'Just now',
-      relates: 1,
+      relates: 0,
       commentsCount: 0
     };
 
     setConfessions(prev => [newConfession, ...prev]);
     setNewAlias('');
     setNewMessage('');
+    setSubmitError('');
     setModalOpen(false);
   };
 
@@ -85,6 +140,8 @@ export default function ConfessionsPage() {
     if (activeFilter === 'all') return true;
     return c.category === activeFilter;
   });
+
+  const topResonant = [...confessions].sort((a, b) => b.relates - a.relates).slice(0, 2);
 
   return (
     <main className="page-wrapper">
@@ -199,7 +256,7 @@ export default function ConfessionsPage() {
               ].map(tab => (
                 <button
                   key={tab.key}
-                  onClick={() => setActiveFilter(tab.key as any)}
+                  onClick={() => setActiveFilter(tab.key as ConfessionFilter)}
                   className="topic-chip"
                   style={{
                     backgroundColor: activeFilter === tab.key ? 'var(--accent-rose)' : undefined,
@@ -212,6 +269,32 @@ export default function ConfessionsPage() {
                 </button>
               ))}
             </div>
+
+            {actionError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 'var(--space-4)',
+                  padding: 'var(--space-3) var(--space-4)',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'rgba(225, 29, 72, 0.1)',
+                  border: '1px solid rgba(225, 29, 72, 0.25)',
+                  color: 'var(--accent-rose)',
+                  fontSize: '0.85rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-3)'
+                }}
+              >
+                <span>{actionError}</span>
+                {!isAuthenticated && (
+                  <Link href="/login" className="btn btn-secondary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
+                    Sign in
+                  </Link>
+                )}
+              </div>
+            )}
 
             {/* Confessions Stream */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -336,20 +419,23 @@ export default function ConfessionsPage() {
                 <span>Most Resonant Stories</span>
               </div>
               <div className="trending-list">
-                <div className="trending-item">
-                  <span className="trending-number" style={{ color: 'var(--accent-rose)' }}>01</span>
-                  <div className="trending-content">
-                    <span className="trending-headline">Merged 18 microservices back into a modular monolith...</span>
-                    <span className="trending-byline">895 relates • 67 replies</span>
-                  </div>
-                </div>
-                <div className="trending-item">
-                  <span className="trending-number" style={{ color: 'var(--accent-rose)' }}>02</span>
-                  <div className="trending-content">
-                    <span className="trending-headline">Still googling flexbox vs grid as a Staff Engineer...</span>
-                    <span className="trending-byline">382 relates • 24 replies</span>
-                  </div>
-                </div>
+                {topResonant.length === 0 ? (
+                  <p className="text-muted" style={{ fontSize: '0.825rem', margin: 0 }}>
+                    Resonant confessions will appear here once shared.
+                  </p>
+                ) : (
+                  topResonant.map((item, idx) => (
+                    <div key={item.id} className="trending-item">
+                      <span className="trending-number" style={{ color: 'var(--accent-rose)' }}>0{idx + 1}</span>
+                      <div className="trending-content">
+                        <span className="trending-headline">
+                          {item.message.length > 68 ? `${item.message.slice(0, 68)}...` : item.message}
+                        </span>
+                        <span className="trending-byline">{item.relates} relates • {item.commentsCount} replies</span>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -376,6 +462,9 @@ export default function ConfessionsPage() {
           onClick={() => setModalOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confession-modal-title"
             style={{
               backgroundColor: 'var(--bg-card)',
               border: '1px solid var(--border-card)',
@@ -388,10 +477,12 @@ export default function ConfessionsPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-main)' }}>
+              <h2 id="confession-modal-title" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-main)' }}>
                 Post Anonymous Confession
               </h2>
               <button
+                type="button"
+                aria-label="Close modal"
                 onClick={() => setModalOpen(false)}
                 className="btn-icon"
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}
@@ -399,6 +490,28 @@ export default function ConfessionsPage() {
                 ✕
               </button>
             </div>
+
+            {submitError && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: 'var(--space-4)',
+                  padding: 'var(--space-3)',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'rgba(225, 29, 72, 0.1)',
+                  border: '1px solid rgba(225, 29, 72, 0.25)',
+                  color: 'var(--accent-rose)',
+                  fontSize: '0.85rem'
+                }}
+              >
+                {submitError}{' '}
+                {!isAuthenticated && (
+                  <Link href="/login" style={{ fontWeight: 700, textDecoration: 'underline', color: 'inherit' }}>
+                    Go to login
+                  </Link>
+                )}
+              </div>
+            )}
 
             <form onSubmit={handleSubmitConfession} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               <div>
@@ -421,7 +534,7 @@ export default function ConfessionsPage() {
                 </label>
                 <select
                   value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as any)}
+                  onChange={(e) => setNewCategory(e.target.value as 'incidents' | 'imposter' | 'career' | 'latenight')}
                   className="form-input"
                   style={{ borderRadius: 'var(--radius-md)' }}
                 >
@@ -458,6 +571,7 @@ export default function ConfessionsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={submitting}
                   className="btn btn-primary btn-sm"
                   style={{
                     borderRadius: 'var(--radius-full)',
@@ -465,7 +579,7 @@ export default function ConfessionsPage() {
                     borderColor: 'var(--accent-rose)'
                   }}
                 >
-                  Post Anonymously
+                  {submitting ? 'Publishing...' : 'Post Anonymously'}
                 </button>
               </div>
             </form>

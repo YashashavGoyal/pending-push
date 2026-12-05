@@ -145,6 +145,10 @@ export class MockInteractionRepository implements IInteractionRepository {
     return comment;
   }
 
+  public async findCommentById(commentId: string): Promise<CommentItem | null> {
+    return this.comments.get(commentId) || null;
+  }
+
   public async getCommentsByPostId(postId: string): Promise<CommentItem[]> {
     const postComments = Array.from(this.comments.values()).filter((c) => c.postId === postId);
     const commentMap = new Map<string, CommentItem>();
@@ -155,10 +159,10 @@ export class MockInteractionRepository implements IInteractionRepository {
     }
 
     for (const item of commentMap.values()) {
-      if (item.parentId && commentMap.has(item.parentId)) {
-        commentMap.get(item.parentId)!.replies!.push(item);
-      } else {
+      if (!item.parentId) {
         roots.push(item);
+      } else if (commentMap.has(item.parentId)) {
+        commentMap.get(item.parentId)!.replies!.push(item);
       }
     }
 

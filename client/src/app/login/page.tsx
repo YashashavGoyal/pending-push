@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
@@ -9,6 +9,14 @@ import { loginUser } from '@/lib/api';
 export default function LoginPage() {
   const router = useRouter();
   const { login, isAuthenticated, isLoading } = useAuth();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showForgotHint, setShowForgotHint] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
@@ -44,7 +52,8 @@ export default function LoginPage() {
         setSuccessMsg(res.message || 'Logged in successfully! Redirecting...');
         login(res.token, res.user);
 
-        setTimeout(() => {
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
           router.push('/dashboard');
         }, 1000);
       } else {
@@ -187,8 +196,27 @@ export default function LoginPage() {
                 <label htmlFor="password" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                   Password
                 </label>
-                <a href="#" style={{ fontSize: '0.775rem', color: 'var(--brand-terracotta)' }}>Forgot?</a>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotHint(prev => !prev)}
+                  style={{
+                    fontSize: '0.775rem',
+                    color: 'var(--brand-terracotta)',
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    cursor: 'pointer',
+                    textDecoration: 'underline'
+                  }}
+                >
+                  Forgot?
+                </button>
               </div>
+              {showForgotHint && (
+                <div style={{ fontSize: '0.775rem', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-subtle)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-sm)', marginBottom: '0.5rem' }}>
+                  Self-service email reset is currently managed by workspace administrators. Contact your platform admin for credential recovery.
+                </div>
+              )}
               <input
                 id="password"
                 name="password"

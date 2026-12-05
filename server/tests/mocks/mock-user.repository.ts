@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { IUserRepository, CreateUserData, UpdateUserData } from '../../src/repositories/interfaces/user.repository.interface.js';
 import { User, DEFAULT_USER_CONFIG, PaginatedQuery, PaginatedResult } from '../../src/types/index.js';
 
@@ -5,13 +6,15 @@ export class MockUserRepository implements IUserRepository {
   public users: Map<string, User> = new Map();
 
   public async create(data: CreateUserData): Promise<User> {
-    const id = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const id = randomUUID();
     const now = new Date();
+    const normalizedUsername = data.username.trim().toLowerCase();
+    const normalizedEmail = data.email.trim().toLowerCase();
 
     const user: User = {
       id,
-      username: data.username,
-      email: data.email,
+      username: normalizedUsername,
+      email: normalizedEmail,
       name: data.name || data.username,
       passwordHash: data.passwordHash,
       role: data.role || 'user',

@@ -26,6 +26,7 @@ export interface IInteractionRepository {
 
   // Comments
   createComment(data: CreateCommentData): Promise<CommentItem>;
+  findCommentById(commentId: string): Promise<CommentItem | null>;
   getCommentsByPostId(postId: string): Promise<CommentItem[]>;
   deleteComment(commentId: string, authorId: string, isAdmin?: boolean): Promise<boolean>;
 }

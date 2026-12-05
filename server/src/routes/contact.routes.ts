@@ -7,6 +7,12 @@ export const registerContactRoutes = (fastify: FastifyInstance, contactControlle
   fastify.post(
     '/send',
     {
+      config: {
+        rateLimit: {
+          max: 5,
+          timeWindow: '1 minute',
+        },
+      },
       preHandler: validateBody(contactSchema),
       schema: {
         description: 'Send a contact inquiry or feedback',

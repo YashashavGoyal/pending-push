@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTheme } from './ThemeProvider';
 import { useAuth } from '@/lib/auth-context';
+import { useIsClient } from '@/lib/storage-store';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -12,11 +13,7 @@ export default function Navbar() {
   const { user, isAuthenticated, logout, isLoading } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useIsClient();
 
   // 1. Completely hide navbar on focused auth and studio pages (/login, /register, /studio, /admin/login)
   if (pathname === '/login' || pathname === '/register' || pathname === '/studio' || pathname === '/admin/login') {
@@ -155,6 +152,7 @@ export default function Navbar() {
                   className="user-avatar-btn"
                   onClick={() => setDropdownOpen(!dropdownOpen)}
                   aria-label="Open User Menu"
+                  aria-expanded={dropdownOpen}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'none', border: 'none', cursor: 'pointer' }}
                 >
                   <img
@@ -283,7 +281,12 @@ export default function Navbar() {
           )}
 
           {/* Mobile Drawer Trigger */}
-          <button className="mobile-nav-toggle" onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}>
+          <button
+            className="mobile-nav-toggle"
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileDrawerOpen}
+            onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}
+          >
             <span className="icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <line x1="4" y1="12" x2="20" y2="12" />
