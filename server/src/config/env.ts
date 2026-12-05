@@ -18,11 +18,12 @@ const fallbackEphemeralSecret = crypto.randomBytes(32).toString('hex');
 
 export const config = {
   port: parseInt(process.env.PORT || '5000', 10),
-  host: process.env.HOST || '127.0.0.1',
+  host: process.env.HOST || (nodeEnv === 'production' ? '0.0.0.0' : '127.0.0.1'),
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
   jwtSecret: rawJwtSecret || fallbackEphemeralSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '15m',
   nodeEnv,
+  internalHealthKey: process.env.INTERNAL_HEALTH_KEY?.trim() || '',
   databaseUrl: process.env.DATABASE_URL || '',
   omnisocket: {
     url: process.env.OMNISOCKET_URL || 'https://omni-socket.onrender.com',

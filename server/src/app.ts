@@ -40,6 +40,7 @@ import { AnalyticsController } from './controllers/analytics.controller.js';
 import { TagController } from './controllers/tag.controller.js';
 import { RealtimeService } from './services/realtime.service.js';
 import { RealtimeController } from './controllers/realtime.controller.js';
+import { registerObservabilityRoutes, ObservabilityChecks } from './routes/observability.routes.js';
 
 export interface AppDependencies {
   userRepository?: IUserRepository;
@@ -50,6 +51,7 @@ export interface AppDependencies {
   analyticsRepository?: IAnalyticsRepository;
   tagRepository?: ITagRepository;
   realtimeService?: RealtimeService;
+  observabilityChecks?: ObservabilityChecks;
 }
 
 export const createApp = async (dependencies?: AppDependencies): Promise<FastifyInstance> => {
@@ -144,13 +146,7 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
     });
   });
 
-  fastify.get('/health', async (_request: FastifyRequest, reply: FastifyReply) => {
-    return reply.status(200).send({
-      status: 'ok',
-      uptime: process.uptime(),
-      framework: 'Fastify',
-    });
-  });
+  registerObservabilityRoutes(fastify, dependencies?.observabilityChecks);
 
   // Dependency Injection Wiring
   const userRepository = dependencies?.userRepository || new UserDrizzleRepository();

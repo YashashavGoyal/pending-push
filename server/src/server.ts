@@ -9,8 +9,11 @@ const startServer = async () => {
       port: config.port,
       host: config.host,
     });
-    console.log(`⚡ Fastify Engine running at http://${config.host}:${config.port}`);
-    console.log(`📖 Swagger API Docs available at http://${config.host}:${config.port}/documentation`);
+
+    if (config.nodeEnv === 'development') {
+      console.log(`⚡ Fastify Engine running at http://${config.host}:${config.port}`);
+      console.log(`📖 Swagger API Docs available at http://${config.host}:${config.port}/documentation`);
+    }
 
     // Graceful Shutdown Handlers (handles SIGINT / SIGTERM for zero-downtime restarts)
     const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
