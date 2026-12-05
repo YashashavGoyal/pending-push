@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePost, normalizeTutorial, normalizeConfession, normalizeComment } from '../lib/api.ts';
+import { normalizePost, normalizeTutorial, normalizeConfession, normalizeComment, authorizedFetch } from '../lib/api.ts';
 import { parseMarkdownBlocks, isSafeHref } from '../lib/markdown-utils.ts';
 import { getSafeRedirectPath, buildAuthHref, describeRedirectTarget } from '../lib/redirect-utils.ts';
 
@@ -505,4 +505,35 @@ test('Redirect Utils: validates internal targets, blocks open redirects and auth
   );
   assert.equal(describeRedirectTarget('/articles/zero-copy#discussion'), 'the article you were reading');
   assert.equal(describeRedirectTarget('/studio?space=confessions'), 'Author Studio');
+});
+
+test('Auth Interceptor: authorizedFetch refreshes expired token once and retries with fresh Bearer token', async () => {
+  let refreshCount = 0;
+  let callCount = 0;
+  const authHeadersSeen: string[] = [];
+
+  const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    callCount += 1;
+    const headers = (init?.headers || {}) as Record<string, string>;
+    authHeadersSeen.push(headers.Authorization || '');
+    if (headers.Authorization === 'Bearer expired-token') {
+      return new Response(JSON.stringify({ message: 'Expired' }), { status: 401 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof fetch;
+
+  const mockRefresh = async () => {
+    refreshCount += 1;
+    return { success: true, token: 'fresh-token' };
+  };
+
+  const res = await authorizedFetch('/api/analytics/author', {}, 'expired-token', false, {
+    fetcher: mockFetch,
+    refresher: mockRefresh,
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(callCount, 2);
+  assert.equal(refreshCount, 1);
+  assert.deepEqual(authHeadersSeen, ['Bearer expired-token', 'Bearer fresh-token']);
 });

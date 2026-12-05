@@ -44,6 +44,7 @@ function clearStoredAuth() {
     localStorage.removeItem('token');
     localStorage.removeItem('user_data');
     localStorage.removeItem('user_role');
+    localStorage.removeItem('pp_session_hint');
   } catch {}
 }
 
@@ -61,6 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem('token', newToken);
         localStorage.setItem('user_data', JSON.stringify(normalizedUser));
         localStorage.setItem('user_role', normalizedUser.role);
+        localStorage.setItem('pp_session_hint', '1');
       } catch {}
     }
   }, []);
@@ -81,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const storedToken = localStorage.getItem('token');
         const storedUserRaw = localStorage.getItem('user_data');
+        const sessionHint = localStorage.getItem('pp_session_hint') === '1';
 
         if (storedToken && storedUserRaw) {
           const parsedUser = normalizeUserIdentity(JSON.parse(storedUserRaw));
@@ -109,6 +112,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } catch {
             // Keep session if JWT decode check fails silently
           }
+        } else if (sessionHint) {
+          // Access token missing in storage but HttpOnly refresh cookie may still be valid
+          const refreshed = await refreshSession();
+          if (active && refreshed.success && refreshed.token && refreshed.user) {
+            login(refreshed.token, refreshed.user);
+          } else {
+            clearStoredAuth();
+          }
         } else {
           clearStoredAuth();
           if (active) {
@@ -136,6 +147,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [login]);
+
+  // Synchronize AuthContext when authorizedFetch rotates or expires the session
+  useEffect(() => {
+    const onRefreshed = (e: Event) => {
+      const detail = (e as CustomEvent<{ token?: string; user?: User }>).detail;
+      if (detail?.token && detail?.user) {
+        setToken(detail.token);
+        setUser(normalizeUserIdentity(detail.user));
+      } else if (detail?.token) {
+        setToken(detail.token);
+      }
+    };
+    const onExpired = () => {
+      clearStoredAuth();
+      setToken(null);
+      setUser(null);
+    };
+
+    window.addEventListener('pp:auth-refreshed', onRefreshed);
+    window.addEventListener('pp:auth-expired', onExpired);
+    return () => {
+      window.removeEventListener('pp:auth-refreshed', onRefreshed);
+      window.removeEventListener('pp:auth-expired', onExpired);
+    };
+  }, []);
 
   // Proactive background refresh every 12 minutes while authenticated
   useEffect(() => {

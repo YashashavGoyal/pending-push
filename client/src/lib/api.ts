@@ -23,6 +23,74 @@ function getFetchOptions(token?: string | null, hasJsonBody = false): RequestIni
   };
 }
 
+export interface RefreshSessionResult {
+  success: boolean;
+  token?: string;
+  user?: any;
+}
+
+let inFlightRefreshPromise: Promise<RefreshSessionResult> | null = null;
+
+function hasActiveSessionHint(token?: string | null): boolean {
+  if (token) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(
+      localStorage.getItem('token') ||
+        localStorage.getItem('user_data') ||
+        localStorage.getItem('pp_session_hint') === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function authorizedFetch(
+  url: string,
+  init: RequestInit = {},
+  token?: string | null,
+  hasJsonBody = false,
+  deps?: {
+    fetcher?: typeof fetch;
+    refresher?: () => Promise<RefreshSessionResult>;
+  }
+): Promise<Response> {
+  const doFetch = deps?.fetcher || fetch;
+  const doRefresh = deps?.refresher || refreshSession;
+
+  const baseOptions = getFetchOptions(token, hasJsonBody);
+  const firstResponse = await doFetch(url, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      ...(baseOptions.headers as Record<string, string>),
+      ...((init.headers as Record<string, string>) || {}),
+    },
+  });
+
+  const canAttemptRefresh =
+    firstResponse.status === 401 && (Boolean(deps?.refresher) || hasActiveSessionHint(token));
+
+  if (!canAttemptRefresh) {
+    return firstResponse;
+  }
+
+  const refreshed = await doRefresh();
+  if (!refreshed.success || !refreshed.token) {
+    return firstResponse;
+  }
+
+  const retryOptions = getFetchOptions(refreshed.token, hasJsonBody);
+  return doFetch(url, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      ...(retryOptions.headers as Record<string, string>),
+      ...((init.headers as Record<string, string>) || {}),
+    },
+  });
+}
+
 // ----------------- DATA NORMALIZERS (DB -> CLIENT) -----------------
 
 export function normalizePost(p: any): Post {
@@ -274,11 +342,15 @@ export async function createPost(
   token?: string | null
 ): Promise<{ success: boolean; post?: Post; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/new`, {
-      method: 'POST',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify(input)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/post/new`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      token,
+      true
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { success: false, message: data.message || 'Failed to create post' };
@@ -302,11 +374,15 @@ export async function updatePost(
   token?: string | null
 ): Promise<{ success: boolean; post?: Post; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify(input)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/post/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      },
+      token,
+      true
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { success: false, message: data.message || 'Failed to update post' };
@@ -326,7 +402,7 @@ export async function updatePost(
 
 export async function fetchAuthorDrafts(token?: string | null): Promise<Post[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/drafts`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/post/drafts`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     const rawDrafts: any[] = data.drafts || [];
@@ -338,7 +414,7 @@ export async function fetchAuthorDrafts(token?: string | null): Promise<Post[]> 
 
 export async function fetchPostForEdit(id: string, token?: string | null): Promise<Post | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/${encodeURIComponent(id)}/edit`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/post/${encodeURIComponent(id)}/edit`, {}, token, false);
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
     return data.post ? normalizePost(data.post) : null;
@@ -349,10 +425,12 @@ export async function fetchPostForEdit(id: string, token?: string | null): Promi
 
 export async function publishPost(id: string, token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/${encodeURIComponent(id)}/publish`, {
-      method: 'POST',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/post/${encodeURIComponent(id)}/publish`,
+      { method: 'POST' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -361,10 +439,12 @@ export async function publishPost(id: string, token?: string | null): Promise<bo
 
 export async function unpublishPost(id: string, token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/${encodeURIComponent(id)}/unpublish`, {
-      method: 'POST',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/post/${encodeURIComponent(id)}/unpublish`,
+      { method: 'POST' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -373,10 +453,12 @@ export async function unpublishPost(id: string, token?: string | null): Promise<
 
 export async function deletePost(id: string, token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/post/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/post/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -475,22 +557,60 @@ export async function registerUser(
   }
 }
 
-export async function refreshSession(): Promise<{ success: boolean; token?: string; user?: any }> {
-  try {
-    const res = await fetch(`${API_BASE}/api/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) return { success: false };
-    const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80';
-    const user = data.user
-      ? { ...data.user, avatar: data.user.avatar || data.user.avatarUrl || defaultAvatar }
-      : undefined;
-    return { success: true, token: data.accessToken || data.token, user };
-  } catch {
-    return { success: false };
+export function refreshSession(): Promise<RefreshSessionResult> {
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise;
   }
+
+  inFlightRefreshPromise = (async (): Promise<RefreshSessionResult> => {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof window !== 'undefined' && res.status === 401) {
+          try {
+            localStorage.removeItem('token');
+            localStorage.removeItem('user_data');
+            localStorage.removeItem('user_role');
+            localStorage.removeItem('pp_session_hint');
+          } catch {}
+          window.dispatchEvent(new Event('pp:auth-expired'));
+        }
+        return { success: false };
+      }
+
+      const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80';
+      const user = data.user
+        ? { ...data.user, avatar: data.user.avatar || data.user.avatarUrl || defaultAvatar }
+        : undefined;
+      const newToken = data.accessToken || data.token;
+
+      if (typeof window !== 'undefined' && newToken) {
+        try {
+          localStorage.setItem('token', newToken);
+          if (user) {
+            localStorage.setItem('user_data', JSON.stringify(user));
+            localStorage.setItem('user_role', user.role);
+          }
+          localStorage.setItem('pp_session_hint', '1');
+        } catch {}
+        window.dispatchEvent(
+          new CustomEvent('pp:auth-refreshed', { detail: { token: newToken, user } })
+        );
+      }
+
+      return { success: Boolean(newToken), token: newToken, user };
+    } catch {
+      return { success: false };
+    } finally {
+      inFlightRefreshPromise = null;
+    }
+  })();
+
+  return inFlightRefreshPromise;
 }
 
 export async function logoutSession(): Promise<boolean> {
@@ -552,11 +672,15 @@ export async function clapPost(
   token?: string | null
 ): Promise<{ success: boolean; totalClaps?: number; userClaps?: number; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/posts/${encodeURIComponent(postId)}/clap`, {
-      method: 'POST',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify({ increment: Math.max(1, Math.min(50, claps)) })
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/posts/${encodeURIComponent(postId)}/clap`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ increment: Math.max(1, Math.min(50, claps)) }),
+      },
+      token,
+      true
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { success: false, message: data.message || 'Failed to record clap' };
     return { success: true, totalClaps: data.totalClaps, userClaps: data.userClaps };
@@ -570,10 +694,12 @@ export async function toggleBookmark(
   token?: string | null
 ): Promise<{ success: boolean; bookmarked: boolean; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/posts/${encodeURIComponent(postId)}/bookmark`, {
-      method: 'POST',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/posts/${encodeURIComponent(postId)}/bookmark`,
+      { method: 'POST' },
+      token,
+      false
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { success: false, bookmarked: false, message: data.message || 'Failed to toggle bookmark' };
     return { success: true, bookmarked: Boolean(data.bookmarked) };
@@ -593,7 +719,7 @@ export async function fetchInteractionStatus(
   authorId?: string | null,
   token?: string | null
 ): Promise<UserInteractionsStatus | null> {
-  if (!token && typeof window !== 'undefined' && !localStorage.getItem('token')) {
+  if (!hasActiveSessionHint(token)) {
     return null;
   }
   const cleanPostIds = postIds.filter((id) =>
@@ -611,10 +737,12 @@ export async function fetchInteractionStatus(
     if (authorId) {
       query.set('authorId', authorId);
     }
-    const res = await fetch(`${API_BASE}/api/interactions/status?${query.toString()}`, {
-      ...getFetchOptions(token, false),
-      cache: 'no-store',
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/interactions/status?${query.toString()}`,
+      { cache: 'no-store' },
+      token,
+      false
+    );
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
     return {
@@ -629,7 +757,7 @@ export async function fetchInteractionStatus(
 
 export async function fetchBookmarks(token?: string | null): Promise<Post[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/bookmarks`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/bookmarks`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     const rawBookmarks: any[] = data.bookmarks || [];
@@ -701,11 +829,15 @@ export async function addComment(
   token?: string | null
 ): Promise<{ success: boolean; comment?: CommentItem; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/posts/${encodeURIComponent(postId)}/comments`, {
-      method: 'POST',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify({ content, parentId })
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/posts/${encodeURIComponent(postId)}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content, parentId }),
+      },
+      token,
+      true
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { success: false, message: data.message || 'Failed to post comment' };
     return {
@@ -720,10 +852,12 @@ export async function addComment(
 
 export async function deleteComment(commentId: string, token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/comments/${encodeURIComponent(commentId)}`, {
-      method: 'DELETE',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -737,10 +871,12 @@ export async function toggleFollow(
   token?: string | null
 ): Promise<{ success: boolean; following: boolean; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/users/${encodeURIComponent(userId)}/follow`, {
-      method: 'POST',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/users/${encodeURIComponent(userId)}/follow`,
+      { method: 'POST' },
+      token,
+      false
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { success: false, following: false, message: data.message || 'Failed to update follow status' };
@@ -753,7 +889,7 @@ export async function toggleFollow(
 
 export async function fetchFollowingFeed(token?: string | null): Promise<Post[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/posts/feed/following`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/posts/feed/following`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     const rawPosts: any[] = data.posts || [];
@@ -777,7 +913,7 @@ export interface DeviceSession {
 
 export async function fetchActiveSessions(token?: string | null): Promise<DeviceSession[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/auth/sessions`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/auth/sessions`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     const rawSessions: any[] = data.sessions || [];
@@ -809,10 +945,12 @@ export async function fetchActiveSessions(token?: string | null): Promise<Device
 
 export async function revokeSession(sessionId: string, token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/auth/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/auth/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -821,10 +959,12 @@ export async function revokeSession(sessionId: string, token?: string | null): P
 
 export async function revokeOtherSessions(token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/auth/sessions/other`, {
-      method: 'DELETE',
-      ...getFetchOptions(token, false)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/auth/sessions/other`,
+      { method: 'DELETE' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -866,10 +1006,12 @@ export async function fetchUserProfile(
   token?: string | null
 ): Promise<UserProfile | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/user/${encodeURIComponent(username)}`, {
-      ...getFetchOptions(token, false),
-      cache: 'no-store',
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/user/${encodeURIComponent(username)}`,
+      { cache: 'no-store' },
+      token,
+      false
+    );
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
     return data.profile || null;
@@ -883,11 +1025,15 @@ export async function updateUserProfile(
   token?: string | null
 ): Promise<{ success: boolean; profile?: any; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/user/me/profile`, {
-      method: 'PATCH',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify(data)
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/user/me/profile`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      },
+      token,
+      true
+    );
     const result = await res.json().catch(() => ({}));
     if (res.ok) {
       return { success: true, profile: result.profile, message: result.message };
@@ -919,10 +1065,12 @@ export interface UserPreferences {
 
 export async function fetchUserPreferences(token?: string | null): Promise<UserPreferences | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/user/me/preferences`, {
-      ...getFetchOptions(token, false),
-      cache: 'no-store',
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/user/me/preferences`,
+      { cache: 'no-store' },
+      token,
+      false
+    );
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
     return data.preferences || null;
@@ -940,11 +1088,15 @@ export async function updateUserPreferences(
   token?: string | null
 ): Promise<{ success: boolean; preferences?: UserPreferences; message?: string }> {
   try {
-    const res = await fetch(`${API_BASE}/api/user/me/preferences`, {
-      method: 'PATCH',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify(prefs),
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/user/me/preferences`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(prefs),
+      },
+      token,
+      true
+    );
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { success: false, message: data.message || 'Failed to update preferences' };
@@ -960,10 +1112,12 @@ export async function fetchUserActivity(
   token?: string | null
 ): Promise<ActivityHeatmapData> {
   try {
-    const res = await fetch(`${API_BASE}/api/users/${encodeURIComponent(username)}/activity`, {
-      ...getFetchOptions(token, false),
-      cache: 'no-store',
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/users/${encodeURIComponent(username)}/activity`,
+      { cache: 'no-store' },
+      token,
+      false
+    );
     if (!res.ok) throw new Error('User activity not found');
     const data = await res.json().catch(() => ({}));
     if (data.activity) return data.activity;
@@ -1003,7 +1157,7 @@ export interface AuthorTelemetry {
 
 export async function fetchAuthorTelemetry(token?: string | null): Promise<AuthorTelemetry> {
   try {
-    const res = await fetch(`${API_BASE}/api/analytics/author`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/analytics/author`, {}, token, false);
     if (!res.ok) throw new Error('Author telemetry failed');
     const data = await res.json().catch(() => ({}));
     if (data.telemetry) return data.telemetry;
@@ -1032,7 +1186,7 @@ export interface PlatformStats {
 
 export async function fetchPlatformStats(token?: string | null): Promise<PlatformStats> {
   try {
-    const res = await fetch(`${API_BASE}/api/admin/stats`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/admin/stats`, {}, token, false);
     if (!res.ok) throw new Error('Platform stats failed');
     const data = await res.json().catch(() => ({}));
     if (data.stats) return data.stats;
@@ -1051,7 +1205,7 @@ export async function fetchPlatformStats(token?: string | null): Promise<Platfor
 
 export async function fetchAdminUsers(token?: string | null): Promise<any[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/admin/users`, getFetchOptions(token, false));
+    const res = await authorizedFetch(`${API_BASE}/api/admin/users`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
     return Array.isArray(data.users) ? data.users : [];
@@ -1062,10 +1216,12 @@ export async function fetchAdminUsers(token?: string | null): Promise<any[]> {
 
 export async function deleteAdminUser(userId: string, token?: string | null): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/admin/${encodeURIComponent(userId)}/delete/user`, {
-      method: 'DELETE',
-      ...getFetchOptions(token, false),
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/admin/${encodeURIComponent(userId)}/delete/user`,
+      { method: 'DELETE' },
+      token,
+      false
+    );
     return res.ok;
   } catch {
     return false;
@@ -1078,11 +1234,15 @@ export async function updateUserRole(
   token?: string | null
 ): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}/role`, {
-      method: 'PATCH',
-      ...getFetchOptions(token, true),
-      body: JSON.stringify({ role })
-    });
+    const res = await authorizedFetch(
+      `${API_BASE}/api/admin/users/${encodeURIComponent(userId)}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      },
+      token,
+      true
+    );
     return res.ok;
   } catch {
     return false;
