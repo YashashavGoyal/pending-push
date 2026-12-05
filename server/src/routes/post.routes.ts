@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { PostController } from '../controllers/post.controller.js';
 import { authPreHandler, optionalAuthPreHandler } from '../middleware/auth.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
+import { getSharedLimiter, ipRateLimitKey, userRateLimitKey } from '../utils/rate-limit-keys.js';
 import {
   createPostSchema,
   updatePostSchema,
@@ -13,6 +14,17 @@ import {
 } from '../validators/post.validator.js';
 
 export const registerPostRoutes = (fastify: FastifyInstance, postController: PostController): void => {
+  const createPostLimiter = getSharedLimiter(fastify, 'post-create', {
+    max: 4,
+    timeWindow: '10 minutes',
+    keyGenerator: userRateLimitKey,
+  });
+  const reportPostLimiter = getSharedLimiter(fastify, 'post-report', {
+    max: 10,
+    timeWindow: '5 minutes',
+    keyGenerator: ipRateLimitKey,
+  });
+
   // Author Drafts (Placed before parametric routes)
   fastify.get(
     '/drafts',
@@ -29,7 +41,8 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/new',
     {
-      preHandler: [optionalAuthPreHandler, validateBody(createPostSchema)],
+      config: { rateLimit: false },
+      preHandler: [createPostLimiter, optionalAuthPreHandler, validateBody(createPostSchema)],
       schema: {
         description: 'Create a new blog post, draft, or anonymous confession',
         tags: ['Posts', 'Author Studio'],
@@ -41,7 +54,8 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/',
     {
-      preHandler: [optionalAuthPreHandler, validateBody(createPostSchema)],
+      config: { rateLimit: false },
+      preHandler: [createPostLimiter, optionalAuthPreHandler, validateBody(createPostSchema)],
       schema: {
         description: 'Create a new blog post, draft, or anonymous confession (RESTful)',
         tags: ['Posts', 'Author Studio'],
@@ -232,13 +246,8 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/:id/report',
     {
-      config: {
-        rateLimit: {
-          max: 10,
-          timeWindow: '5 minutes',
-        },
-      },
-      preHandler: [optionalAuthPreHandler, validateParams(postIdParamSchema), validateBody(reportPostSchema)],
+      config: { rateLimit: false },
+      preHandler: [reportPostLimiter, optionalAuthPreHandler, validateParams(postIdParamSchema), validateBody(reportPostSchema)],
       schema: {
         description: 'Flag a published post or confession for moderation review',
         tags: ['Posts', 'Moderation'],

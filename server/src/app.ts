@@ -44,6 +44,7 @@ import { RealtimeService } from './services/realtime.service.js';
 import { EmailService, IEmailService } from './services/email.service.js';
 import { RealtimeController } from './controllers/realtime.controller.js';
 import { registerObservabilityRoutes, ObservabilityChecks } from './routes/observability.routes.js';
+import { extractVerifiedUserId, hybridRateLimitKey } from './utils/rate-limit-keys.js';
 
 export interface AppDependencies {
   userRepository?: IUserRepository;
@@ -57,6 +58,7 @@ export interface AppDependencies {
   realtimeService?: RealtimeService;
   emailService?: IEmailService;
   observabilityChecks?: ObservabilityChecks;
+  enableRateLimitInTest?: boolean;
 }
 
 export const createApp = async (dependencies?: AppDependencies): Promise<FastifyInstance> => {
@@ -93,9 +95,10 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
   // Rate Limiting (Anti-abuse & Credential Stuffing Protection)
   await fastify.register(rateLimit, {
     global: true,
-    max: 100, // 100 req/min general limit
+    keyGenerator: hybridRateLimitKey,
+    max: (req) => (extractVerifiedUserId(req) ? 250 : 120),
     timeWindow: '1 minute',
-    allowList: () => config.nodeEnv === 'test',
+    allowList: () => config.nodeEnv === 'test' && !dependencies?.enableRateLimitInTest,
   });
 
   // Cookies (HttpOnly session tokens)

@@ -5,18 +5,20 @@ import { adminPreHandler } from '../middleware/admin.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import { adminLoginSchema } from '../validators/auth.validator.js';
 import { uuidIdParamSchema, paginationQuerySchema, resolveReportSchema } from '../validators/post.validator.js';
+import { getSharedLimiter, ipRateLimitKey } from '../utils/rate-limit-keys.js';
 
 export const registerAdminRoutes = (fastify: FastifyInstance, adminController: AdminController): void => {
+  const adminLoginLimiter = getSharedLimiter(fastify, 'admin-login', {
+    max: 5,
+    timeWindow: '1 minute',
+    keyGenerator: ipRateLimitKey,
+  });
+
   fastify.post(
     '/login',
     {
-      config: {
-        rateLimit: {
-          max: 5,
-          timeWindow: '1 minute',
-        },
-      },
-      preHandler: validateBody(adminLoginSchema),
+      config: { rateLimit: false },
+      preHandler: [adminLoginLimiter, validateBody(adminLoginSchema)],
       schema: {
         description: 'Admin login',
         tags: ['Admin'],

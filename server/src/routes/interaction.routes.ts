@@ -4,11 +4,32 @@ import { authPreHandler, optionalAuthPreHandler } from '../middleware/auth.middl
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import { clapSchema, createCommentSchema, interactionStatusQuerySchema } from '../validators/interaction.validator.js';
 import { uuidIdParamSchema, paginationQuerySchema } from '../validators/post.validator.js';
+import { getSharedLimiter, userRateLimitKey } from '../utils/rate-limit-keys.js';
 
 export const registerInteractionRoutes = (
   fastify: FastifyInstance,
   controller: InteractionController
 ): void => {
+  const clapLimiter = getSharedLimiter(fastify, 'post-clap', {
+    max: 60,
+    timeWindow: '1 minute',
+    keyGenerator: userRateLimitKey,
+  });
+  const bookmarkLimiter = getSharedLimiter(fastify, 'post-bookmark', {
+    max: 30,
+    timeWindow: '1 minute',
+    keyGenerator: userRateLimitKey,
+  });
+  const followLimiter = getSharedLimiter(fastify, 'user-follow', {
+    max: 30,
+    timeWindow: '1 minute',
+    keyGenerator: userRateLimitKey,
+  });
+  const commentLimiter = getSharedLimiter(fastify, 'post-comment', {
+    max: 15,
+    timeWindow: '5 minutes',
+    keyGenerator: userRateLimitKey,
+  });
   fastify.get(
     '/interactions/status',
     {
@@ -25,7 +46,8 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/posts/:id/clap',
     {
-      preHandler: [authPreHandler, validateParams(uuidIdParamSchema), validateBody(clapSchema)],
+      config: { rateLimit: false },
+      preHandler: [clapLimiter, authPreHandler, validateParams(uuidIdParamSchema), validateBody(clapSchema)],
       schema: {
         description: 'Clap on a post (Medium-style, up to 50 claps per user)',
         tags: ['Interactions & Social'],
@@ -50,7 +72,8 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/posts/:id/bookmark',
     {
-      preHandler: [authPreHandler, validateParams(uuidIdParamSchema)],
+      config: { rateLimit: false },
+      preHandler: [bookmarkLimiter, authPreHandler, validateParams(uuidIdParamSchema)],
       schema: {
         description: 'Toggle bookmark / save story for authenticated user',
         tags: ['Interactions & Social'],
@@ -87,7 +110,8 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/users/:id/follow',
     {
-      preHandler: authPreHandler,
+      config: { rateLimit: false },
+      preHandler: [followLimiter, authPreHandler],
       schema: {
         description: 'Follow or unfollow an author',
         tags: ['Interactions & Social'],
@@ -136,7 +160,8 @@ export const registerInteractionRoutes = (
   fastify.post(
     '/posts/:id/comments',
     {
-      preHandler: [authPreHandler, validateParams(uuidIdParamSchema), validateBody(createCommentSchema)],
+      config: { rateLimit: false },
+      preHandler: [commentLimiter, authPreHandler, validateParams(uuidIdParamSchema), validateBody(createCommentSchema)],
       schema: {
         description: 'Add comment or nested reply to a post',
         tags: ['Interactions & Social'],
