@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { registerUser } from '@/lib/api';
-import { buildAuthHref, getSafeRedirectPath } from '@/lib/redirect-utils';
+import { buildAuthHref, describeRedirectTarget, getSafeRedirectPath } from '@/lib/redirect-utils';
 
 function RegisterContent() {
   const router = useRouter();
@@ -13,6 +13,7 @@ function RegisterContent() {
   const rawNext =
     searchParams.get('next') || searchParams.get('redirect') || searchParams.get('returnTo');
   const redirectTarget = getSafeRedirectPath(rawNext, '/dashboard');
+  const targetLabel = describeRedirectTarget(redirectTarget);
   const loginHref = buildAuthHref('/login', rawNext);
   const { login, isAuthenticated, isLoading } = useAuth();
   const hasSubmittedRef = useRef(false);
@@ -125,7 +126,7 @@ function RegisterContent() {
         hasSubmittedRef.current = true;
         setSuccessMsg(
           rawNext
-            ? `Account created! Returning you to ${redirectTarget}...`
+            ? `Account created! Returning you to ${targetLabel}...`
             : res.message || 'Account created successfully! Welcome to Pending Push.'
         );
         setShowPolicyModal(false);
@@ -233,7 +234,7 @@ function RegisterContent() {
                 marginBottom: 'var(--space-4)'
               }}
             >
-              Create an account to return directly to <code style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>{redirectTarget}</code>
+              Create an account to return right back to <strong style={{ color: 'var(--brand-terracotta)' }}>{targetLabel}</strong>.
             </div>
           )}
           

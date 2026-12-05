@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { loginUser } from '@/lib/api';
-import { buildAuthHref, getSafeRedirectPath } from '@/lib/redirect-utils';
+import { buildAuthHref, describeRedirectTarget, getSafeRedirectPath } from '@/lib/redirect-utils';
 
 function LoginContent() {
   const router = useRouter();
@@ -13,6 +13,7 @@ function LoginContent() {
   const rawNext =
     searchParams.get('next') || searchParams.get('redirect') || searchParams.get('returnTo');
   const redirectTarget = getSafeRedirectPath(rawNext, '/dashboard');
+  const targetLabel = describeRedirectTarget(redirectTarget);
   const registerHref = buildAuthHref('/register', rawNext);
   const { login, isAuthenticated, isLoading } = useAuth();
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,7 +60,7 @@ function LoginContent() {
         hasSubmittedRef.current = true;
         setSuccessMsg(
           rawNext
-            ? `Signed in! Returning you to ${redirectTarget}...`
+            ? `Signed in! Returning you to ${targetLabel}...`
             : res.message || 'Logged in successfully! Redirecting...'
         );
         login(res.token, res.user);
@@ -163,7 +164,7 @@ function LoginContent() {
                 marginBottom: 'var(--space-4)'
               }}
             >
-              Sign in to continue to <code style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>{redirectTarget}</code>
+              Sign in to continue back to <strong style={{ color: 'var(--brand-terracotta)' }}>{targetLabel}</strong>.
             </div>
           )}
           

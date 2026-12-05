@@ -63,3 +63,28 @@ export function getCurrentRelativeUrl(hashOverride?: string): string {
       : window.location.hash || '';
   return `${window.location.pathname}${window.location.search}${hash}`;
 }
+
+/**
+ * Produces a clean, human-readable label for a safe internal redirect target
+ * so banners and welcome messages never expose raw UUIDs or URL hashes.
+ */
+export function describeRedirectTarget(rawTarget: string | null | undefined): string {
+  const safePath = getSafeRedirectPath(rawTarget, '/dashboard');
+  const pathname = safePath.split(/[?#]/)[0] || '/';
+
+  if (pathname === '/') return 'the Home feed';
+  if (pathname === '/confessions') return 'the Confessions space';
+  if (pathname === '/articles') return 'the Articles space';
+  if (pathname.startsWith('/articles/')) return 'the article you were reading';
+  if (pathname === '/dev-logs') return 'the Dev Logs space';
+  if (pathname.startsWith('/dev-logs/')) return 'the dev log you were reading';
+  if (pathname === '/tutorials') return 'the Tutorials space';
+  if (pathname.startsWith('/tutorials/')) return 'the tutorial you were viewing';
+  if (pathname === '/random') return 'Surprise Me';
+  if (pathname === '/studio') return 'Author Studio';
+  if (pathname === '/dashboard') return 'your dashboard';
+  if (pathname === '/settings') return 'your settings';
+  if (pathname === '/preferences') return 'your preferences';
+  if (pathname.startsWith('/profile/')) return 'that author profile';
+  return 'where you left off';
+}

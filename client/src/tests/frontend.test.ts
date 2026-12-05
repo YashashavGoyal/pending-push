@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePost, normalizeTutorial, normalizeConfession, normalizeComment } from '../lib/api.ts';
 import { parseMarkdownBlocks, isSafeHref } from '../lib/markdown-utils.ts';
-import { getSafeRedirectPath, buildAuthHref } from '../lib/redirect-utils.ts';
+import { getSafeRedirectPath, buildAuthHref, describeRedirectTarget } from '../lib/redirect-utils.ts';
 
 // ----------------------------------------------------
 // 1. DATA NORMALIZATION (DB -> CLIENT)
@@ -497,4 +497,12 @@ test('Redirect Utils: validates internal targets, blocks open redirects and auth
   assert.equal(buildAuthHref('/register', '/confessions'), '/register?next=%2Fconfessions');
   assert.equal(buildAuthHref('/login', 'https://evil.com'), '/login');
   assert.equal(buildAuthHref('/login', '/login'), '/login');
+
+  // Friendly labels hide raw UUID anchors and query parameters
+  assert.equal(
+    describeRedirectTarget('/confessions#confession-087a3ccf-bc4b-41e6-bac9-3d35f4141707'),
+    'the Confessions space'
+  );
+  assert.equal(describeRedirectTarget('/articles/zero-copy#discussion'), 'the article you were reading');
+  assert.equal(describeRedirectTarget('/studio?space=confessions'), 'Author Studio');
 });

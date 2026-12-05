@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Confession } from '@/lib/types';
 import { fetchConfessions, clapPost, fetchInteractionStatus } from '@/lib/api';
@@ -39,27 +39,35 @@ export default function ConfessionsPage() {
     };
   }, []);
 
+  const inFlightRelatesRef = useRef<Set<string>>(new Set());
+  const confessionIds = useMemo(() => confessions.map(c => c.id), [confessions]);
+  const confessionIdsKey = useMemo(() => confessionIds.join(','), [confessionIds]);
+
   useEffect(() => {
-    if (!isAuthenticated || !token || confessions.length === 0) return;
+    if (!isAuthenticated || !token || !confessionIdsKey) return;
+    const idsToCheck = confessionIdsKey.split(',').filter(Boolean);
+    if (idsToCheck.length === 0) return;
+
     let active = true;
-    fetchInteractionStatus(
-      confessions.map(c => c.id),
-      undefined,
-      token
-    ).then(status => {
+    fetchInteractionStatus(idsToCheck, undefined, token).then(status => {
       if (!active || !status) return;
-      const hydrated: Record<string, boolean> = {};
-      for (const c of confessions) {
-        if ((status.clapsByPostId[c.id] || 0) >= 1) {
-          hydrated[c.id] = true;
+      setRelatedState(prev => {
+        const currentIds = prev.ownerKey === ownerKey ? prev.ids : {};
+        const merged: Record<string, boolean> = {};
+        for (const id of idsToCheck) {
+          if (inFlightRelatesRef.current.has(id)) {
+            if (currentIds[id]) merged[id] = true;
+          } else if ((status.clapsByPostId[id] || 0) >= 1) {
+            merged[id] = true;
+          }
         }
-      }
-      setRelatedState({ ownerKey, ids: hydrated });
+        return { ownerKey, ids: merged };
+      });
     });
     return () => {
       active = false;
     };
-  }, [isAuthenticated, token, confessions, ownerKey]);
+  }, [isAuthenticated, token, confessionIdsKey, ownerKey]);
 
   const handleRelate = async (id: string) => {
     if (!isAuthenticated) {
@@ -72,6 +80,11 @@ export default function ConfessionsPage() {
       });
       return;
     }
+    if (inFlightRelatesRef.current.has(id)) {
+      return;
+    }
+    inFlightRelatesRef.current.add(id);
+
     const wasRelated = Boolean(relatedIds[id]);
     const nextRelated = !wasRelated;
 
@@ -92,41 +105,45 @@ export default function ConfessionsPage() {
       return { ownerKey, ids: nextIds };
     });
 
-    const res = await clapPost(id, 1, token);
-    if (!res.success) {
-      setConfessions(prev =>
-        prev.map(c =>
-          c.id === id
-            ? { ...c, relates: wasRelated ? c.relates + 1 : Math.max(0, c.relates - 1) }
-            : c
-        )
-      );
-      setRelatedState(prev => {
-        const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
-        if (wasRelated) {
-          nextIds[id] = true;
-        } else {
-          delete nextIds[id];
-        }
-        return { ownerKey, ids: nextIds };
-      });
-      toast.error(res.message || 'Unable to record your reaction. Please try again.');
-    } else {
-      const serverRelated = typeof res.userClaps === 'number' ? res.userClaps >= 1 : nextRelated;
-      setRelatedState(prev => {
-        const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
-        if (serverRelated) {
-          nextIds[id] = true;
-        } else {
-          delete nextIds[id];
-        }
-        return { ownerKey, ids: nextIds };
-      });
-      if (typeof res.totalClaps === 'number') {
+    try {
+      const res = await clapPost(id, 1, token);
+      if (!res.success) {
         setConfessions(prev =>
-          prev.map(c => (c.id === id ? { ...c, relates: res.totalClaps! } : c))
+          prev.map(c =>
+            c.id === id
+              ? { ...c, relates: wasRelated ? c.relates + 1 : Math.max(0, c.relates - 1) }
+              : c
+          )
         );
+        setRelatedState(prev => {
+          const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
+          if (wasRelated) {
+            nextIds[id] = true;
+          } else {
+            delete nextIds[id];
+          }
+          return { ownerKey, ids: nextIds };
+        });
+        toast.error(res.message || 'Unable to record your reaction. Please try again.');
+      } else {
+        const serverRelated = typeof res.userClaps === 'number' ? res.userClaps >= 1 : nextRelated;
+        setRelatedState(prev => {
+          const nextIds = { ...(prev.ownerKey === ownerKey ? prev.ids : {}) };
+          if (serverRelated) {
+            nextIds[id] = true;
+          } else {
+            delete nextIds[id];
+          }
+          return { ownerKey, ids: nextIds };
+        });
+        if (typeof res.totalClaps === 'number') {
+          setConfessions(prev =>
+            prev.map(c => (c.id === id ? { ...c, relates: res.totalClaps! } : c))
+          );
+        }
       }
+    } finally {
+      inFlightRelatesRef.current.delete(id);
     }
   };
 
