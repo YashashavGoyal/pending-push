@@ -1248,3 +1248,73 @@ export async function updateUserRole(
     return false;
   }
 }
+
+export interface AdminReport {
+  id: string;
+  postId: string;
+  postTitle: string;
+  postSlug: string;
+  postFormat: string;
+  reporterUsername: string;
+  reason: string;
+  status: string;
+  createdAt: string;
+}
+
+export async function reportPost(
+  postId: string,
+  reason: string,
+  token?: string | null
+): Promise<{ success: boolean; message: string }> {
+  try {
+    const res = await authorizedFetch(
+      `${API_BASE}/api/posts/${encodeURIComponent(postId)}/report`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason: reason.trim() }),
+      },
+      token,
+      true
+    );
+    const data = await res.json().catch(() => ({}));
+    return {
+      success: res.ok,
+      message: data.message || (res.ok ? 'Report submitted for moderator review.' : 'Unable to submit report.'),
+    };
+  } catch {
+    return { success: false, message: 'Network error submitting report.' };
+  }
+}
+
+export async function fetchAdminReports(token?: string | null): Promise<AdminReport[]> {
+  try {
+    const res = await authorizedFetch(`${API_BASE}/api/admin/reports`, {}, token, false);
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => ({}));
+    return Array.isArray(data.reports) ? data.reports : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function resolveAdminReport(
+  reportId: string,
+  action: 'dismiss' | 'redact',
+  token?: string | null
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const res = await authorizedFetch(
+      `${API_BASE}/api/admin/reports/${encodeURIComponent(reportId)}/resolve`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      },
+      token,
+      true
+    );
+    const data = await res.json().catch(() => ({}));
+    return { success: res.ok, message: data.message };
+  } catch {
+    return { success: false, message: 'Network error resolving report.' };
+  }
+}

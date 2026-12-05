@@ -3,6 +3,7 @@ import { IPostRepository } from '../repositories/interfaces/post.repository.inte
 import { IContactRepository } from '../repositories/interfaces/contact.repository.interface.js';
 import { IAnalyticsRepository } from '../repositories/interfaces/analytics.repository.interface.js';
 import { ISessionRepository } from '../repositories/interfaces/session.repository.interface.js';
+import { IReportRepository, PostReportItem } from '../repositories/interfaces/report.repository.interface.js';
 import { NotFoundError } from '../errors/app-error.js';
 import { User, AdminUserItem, Post, ContactMessage, PaginatedResult } from '../types/index.js';
 
@@ -12,7 +13,8 @@ export class AdminService {
     private readonly postRepository: IPostRepository,
     private readonly contactRepository: IContactRepository,
     private readonly analyticsRepository?: IAnalyticsRepository,
-    private readonly sessionRepository?: ISessionRepository
+    private readonly sessionRepository?: ISessionRepository,
+    private readonly reportRepository?: IReportRepository
   ) {}
 
   public async getAllUsers(limit = 50, cursor?: string): Promise<PaginatedResult<User | AdminUserItem>> {
@@ -64,5 +66,32 @@ export class AdminService {
       throw new NotFoundError('Contact message not found');
     }
     await this.contactRepository.deleteById(id);
+  }
+
+  public async getPendingReports(limit = 50): Promise<PostReportItem[]> {
+    if (!this.reportRepository) return [];
+    return this.reportRepository.findPending(limit);
+  }
+
+  public async resolveReport(
+    reportId: string,
+    action: 'dismiss' | 'redact',
+    adminUserId: string
+  ): Promise<void> {
+    if (!this.reportRepository) {
+      throw new NotFoundError('Report repository not configured');
+    }
+    const report = await this.reportRepository.findById(reportId);
+    if (!report) {
+      throw new NotFoundError('Moderation report not found');
+    }
+
+    if (action === 'redact') {
+      await this.postRepository.deleteById(report.postId);
+      await this.reportRepository.resolveAllForPost(report.postId, 'redacted', adminUserId);
+      return;
+    }
+
+    await this.reportRepository.resolve(reportId, 'dismissed', adminUserId);
   }
 }

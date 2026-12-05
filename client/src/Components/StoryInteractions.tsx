@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { clapPost, toggleBookmark, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useToast } from './ToastProvider';
+import ReportButton from './ReportButton';
 import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
 interface StoryInteractionsProps {
@@ -316,6 +317,8 @@ export default function StoryInteractions({
             <span>{copiedLink ? 'Link Copied! ✓' : 'Share'}</span>
           </button>
         )}
+
+        {layout === 'bar' && <ReportButton postId={postId} />}
 
       </div>
       {actionError && (

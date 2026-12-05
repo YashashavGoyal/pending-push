@@ -114,4 +114,29 @@ export class AdminController {
       deletedCount,
     });
   };
+
+  public getReports = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = (request.query as { limit?: number }) || {};
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
+    const reports = await this.adminService.getPendingReports(limit);
+
+    reply.status(200).send({
+      success: true,
+      message: 'Pending moderation reports fetched',
+      reports,
+    });
+  };
+
+  public resolveReport = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const params = request.params as { id: string };
+    const body = request.body as { action: 'dismiss' | 'redact' };
+    const adminId = request.userId || '';
+
+    await this.adminService.resolveReport(params.id, body.action, adminId);
+
+    reply.status(200).send({
+      success: true,
+      message: body.action === 'redact' ? 'Post redacted and reports resolved' : 'Report dismissed',
+    });
+  };
 }

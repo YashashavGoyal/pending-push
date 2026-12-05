@@ -9,6 +9,7 @@ import {
   feedQuerySchema,
   paginationQuerySchema,
   randomQuerySchema,
+  reportPostSchema,
 } from '../validators/post.validator.js';
 
 export const registerPostRoutes = (fastify: FastifyInstance, postController: PostController): void => {
@@ -226,5 +227,23 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
       },
     },
     postController.getBySlug
+  );
+
+  fastify.post(
+    '/:id/report',
+    {
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '5 minutes',
+        },
+      },
+      preHandler: [optionalAuthPreHandler, validateParams(postIdParamSchema), validateBody(reportPostSchema)],
+      schema: {
+        description: 'Flag a published post or confession for moderation review',
+        tags: ['Posts', 'Moderation'],
+      },
+    },
+    postController.report
   );
 };

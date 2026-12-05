@@ -1,10 +1,14 @@
 import { IPostRepository, FeedFilterQuery } from '../repositories/interfaces/post.repository.interface.js';
+import { IReportRepository, PostReportItem } from '../repositories/interfaces/report.repository.interface.js';
 import { CreatePostInput, UpdatePostInput } from '../validators/post.validator.js';
 import { ForbiddenError, NotFoundError } from '../errors/app-error.js';
 import { Post, PostWithAuthor, PostFormat, PaginatedResult } from '../types/index.js';
 
 export class PostService {
-  constructor(private readonly postRepository: IPostRepository) {}
+  constructor(
+    private readonly postRepository: IPostRepository,
+    private readonly reportRepository?: IReportRepository
+  ) {}
 
   public async createPost(authorId: string | null, input: CreatePostInput): Promise<Post> {
     const slug = this.generateSlug(input.title);
@@ -188,6 +192,25 @@ export class PostService {
       throw new NotFoundError('No posts available to recommend');
     }
     return post;
+  }
+
+  public async reportPost(
+    postId: string,
+    reporterId: string | null,
+    reason: string
+  ): Promise<PostReportItem> {
+    const post = await this.postRepository.findById(postId);
+    if (!post || !post.published) {
+      throw new NotFoundError('Post not found');
+    }
+    if (!this.reportRepository) {
+      throw new Error('Report repository not configured');
+    }
+    return this.reportRepository.create({
+      postId,
+      reporterId,
+      reason,
+    });
   }
 
   private calculateReadingTime(text: string): number {

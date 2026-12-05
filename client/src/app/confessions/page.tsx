@@ -7,6 +7,7 @@ import { fetchConfessions, clapPost, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import MarkdownRenderer from '@/Components/MarkdownRenderer';
 import StoryComments from '@/Components/StoryComments';
+import ReportButton from '@/Components/ReportButton';
 import { useToast } from '@/Components/ToastProvider';
 import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
@@ -381,34 +382,38 @@ export default function ConfessionsPage() {
                           <span>{isRel ? 'Related' : 'I Relate'} ({confession.relates})</span>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedComments(prev => ({
-                              ...prev,
-                              [confession.id]: !prev[confession.id],
-                            }))
-                          }
-                          aria-expanded={Boolean(expandedComments[confession.id])}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.35rem',
-                            color: expandedComments[confession.id] ? 'var(--accent-rose)' : 'var(--text-muted)',
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            font: 'inherit',
-                            padding: '0.2rem 0.4rem'
-                          }}
-                        >
-                          <span className="icon icon-sm">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                            </svg>
-                          </span>
-                          <span>{confession.commentsCount} replies</span>
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedComments(prev => ({
+                                ...prev,
+                                [confession.id]: !prev[confession.id],
+                              }))
+                            }
+                            aria-expanded={Boolean(expandedComments[confession.id])}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              color: expandedComments[confession.id] ? 'var(--accent-rose)' : 'var(--text-muted)',
+                              background: 'none',
+                              border: 'none',
+                              cursor: 'pointer',
+                              font: 'inherit',
+                              padding: '0.2rem 0.4rem'
+                            }}
+                          >
+                            <span className="icon icon-sm">
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                              </svg>
+                            </span>
+                            <span>{confession.commentsCount} replies</span>
+                          </button>
+
+                          <ReportButton postId={confession.id} />
+                        </div>
                       </div>
 
                       {expandedComments[confession.id] && (

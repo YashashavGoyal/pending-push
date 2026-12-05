@@ -4,7 +4,7 @@ import { authPreHandler } from '../middleware/auth.middleware.js';
 import { adminPreHandler } from '../middleware/admin.middleware.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
 import { adminLoginSchema } from '../validators/auth.validator.js';
-import { uuidIdParamSchema, paginationQuerySchema } from '../validators/post.validator.js';
+import { uuidIdParamSchema, paginationQuerySchema, resolveReportSchema } from '../validators/post.validator.js';
 
 export const registerAdminRoutes = (fastify: FastifyInstance, adminController: AdminController): void => {
   fastify.post(
@@ -107,5 +107,29 @@ export const registerAdminRoutes = (fastify: FastifyInstance, adminController: A
       },
     },
     adminController.cleanupSessions
+  );
+
+  fastify.get(
+    '/reports',
+    {
+      preHandler: [authPreHandler, adminPreHandler, validateQuery(paginationQuerySchema)],
+      schema: {
+        description: 'List pending flagged posts and confessions for moderation',
+        tags: ['Admin', 'Moderation'],
+      },
+    },
+    adminController.getReports
+  );
+
+  fastify.post(
+    '/reports/:id/resolve',
+    {
+      preHandler: [authPreHandler, adminPreHandler, validateParams(uuidIdParamSchema), validateBody(resolveReportSchema)],
+      schema: {
+        description: 'Resolve a moderation report by dismissing or redacting the post',
+        tags: ['Admin', 'Moderation'],
+      },
+    },
+    adminController.resolveReport
   );
 };

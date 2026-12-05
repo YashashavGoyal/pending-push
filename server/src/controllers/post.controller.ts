@@ -221,4 +221,17 @@ export class PostController {
       post,
     });
   };
+
+  public report = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const params = request.params as { id: string };
+    const body = request.body as { reason: string };
+    const reporterId = request.userId ?? null;
+
+    const report = await this.postService.reportPost(params.id, reporterId, body.reason);
+    reply.status(201).send({
+      success: true,
+      message: 'Report submitted for moderator review',
+      report,
+    });
+  };
 }

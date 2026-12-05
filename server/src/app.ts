@@ -15,6 +15,7 @@ import { IContactRepository } from './repositories/interfaces/contact.repository
 import { IInteractionRepository } from './repositories/interfaces/interaction.repository.interface.js';
 import { IAnalyticsRepository } from './repositories/interfaces/analytics.repository.interface.js';
 import { ITagRepository } from './repositories/interfaces/tag.repository.interface.js';
+import { IReportRepository } from './repositories/interfaces/report.repository.interface.js';
 import { UserDrizzleRepository } from './repositories/drizzle/user.drizzle.repository.js';
 import { SessionDrizzleRepository } from './repositories/drizzle/session.drizzle.repository.js';
 import { PostDrizzleRepository } from './repositories/drizzle/post.drizzle.repository.js';
@@ -22,6 +23,7 @@ import { ContactDrizzleRepository } from './repositories/drizzle/contact.drizzle
 import { InteractionDrizzleRepository } from './repositories/drizzle/interaction.drizzle.repository.js';
 import { AnalyticsDrizzleRepository } from './repositories/drizzle/analytics.drizzle.repository.js';
 import { TagDrizzleRepository } from './repositories/drizzle/tag.drizzle.repository.js';
+import { ReportDrizzleRepository } from './repositories/drizzle/report.drizzle.repository.js';
 import { AuthService } from './services/auth.service.js';
 import { PostService } from './services/post.service.js';
 import { ContactService } from './services/contact.service.js';
@@ -51,6 +53,7 @@ export interface AppDependencies {
   interactionRepository?: IInteractionRepository;
   analyticsRepository?: IAnalyticsRepository;
   tagRepository?: ITagRepository;
+  reportRepository?: IReportRepository;
   realtimeService?: RealtimeService;
   emailService?: IEmailService;
   observabilityChecks?: ObservabilityChecks;
@@ -158,19 +161,21 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
   const contactRepository = dependencies?.contactRepository || new ContactDrizzleRepository();
   const interactionRepository = dependencies?.interactionRepository || new InteractionDrizzleRepository();
   const analyticsRepository = dependencies?.analyticsRepository || new AnalyticsDrizzleRepository();
+  const reportRepository = dependencies?.reportRepository || new ReportDrizzleRepository();
 
   fastify.decorate('userRepository', userRepository);
 
   const emailService = dependencies?.emailService || new EmailService();
   const authService = new AuthService(userRepository, sessionRepository, emailService);
-  const postService = new PostService(postRepository);
+  const postService = new PostService(postRepository, reportRepository);
   const contactService = new ContactService(contactRepository);
   const adminService = new AdminService(
     userRepository,
     postRepository,
     contactRepository,
     analyticsRepository,
-    sessionRepository
+    sessionRepository,
+    reportRepository
   );
   const userService = new UserService(userRepository);
   const analyticsService = new AnalyticsService(analyticsRepository, userRepository);

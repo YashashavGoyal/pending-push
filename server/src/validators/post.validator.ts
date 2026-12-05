@@ -78,7 +78,21 @@ export const randomQuerySchema = z.object({
   format: postFormatEnumSchema.optional(),
 });
 
+export const reportPostSchema = z.object({
+  reason: z
+    .string({ required_error: 'Reason is required' })
+    .trim()
+    .min(5, { message: 'Please provide a brief reason (at least 5 characters)' })
+    .max(500, { message: 'Reason cannot exceed 500 characters' }),
+});
+
+export const resolveReportSchema = z.object({
+  action: z.enum(['dismiss', 'redact']),
+});
+
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
 export type FeedQueryInput = z.infer<typeof feedQuerySchema>;
 export type PostIdParamInput = z.infer<typeof postIdParamSchema>;
+export type ReportPostInput = z.infer<typeof reportPostSchema>;
+export type ResolveReportInput = z.infer<typeof resolveReportSchema>;

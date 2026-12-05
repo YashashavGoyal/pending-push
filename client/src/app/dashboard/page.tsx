@@ -13,9 +13,12 @@ import {
   fetchPlatformStats,
   PlatformStats,
   fetchAdminUsers,
-  updateUserRole
+  updateUserRole,
+  fetchAdminReports,
+  resolveAdminReport
 } from '@/lib/api';
 import { Post } from '@/lib/types';
+import { useToast } from '@/Components/ToastProvider';
 
 interface AdminUser {
   id: string;
@@ -39,6 +42,7 @@ interface FlaggedItem {
 export default function DashboardPage() {
   const router = useRouter();
   const { user, token, isAuthenticated, isLoading } = useAuth();
+  const { toast } = useToast();
   const [roleOverride, setRoleOverride] = useState<'author' | 'admin' | null>(null);
   const activeRole: 'author' | 'admin' = user?.role === 'admin' ? (roleOverride ?? 'admin') : 'author';
   const [savedBookmarks, setSavedBookmarks] = useState<Post[]>([]);
@@ -60,6 +64,17 @@ export default function DashboardPage() {
     if (user?.role === 'admin') {
       fetchAdminUsers(token).then(setUsersList);
       fetchPlatformStats(token).then(setPlatformStats);
+      fetchAdminReports(token).then((reports) =>
+        setFlaggedQueue(
+          reports.map((r) => ({
+            id: r.id,
+            type: r.postFormat,
+            title: r.postTitle,
+            reason: r.reason,
+            reportedBy: r.reporterUsername,
+          }))
+        )
+      );
     }
 
     fetchBookmarks(token).then(setSavedBookmarks);
@@ -91,8 +106,19 @@ export default function DashboardPage() {
     }
   };
 
-  const handleDismissReport = (id: string) => {
+  const handleResolveReport = async (id: string, action: 'dismiss' | 'redact') => {
+    const previous = flaggedQueue;
     setFlaggedQueue(prev => prev.filter(r => r.id !== id));
+    const res = await resolveAdminReport(id, action, token);
+    if (!res.success) {
+      setFlaggedQueue(previous);
+      toast.error(res.message || 'Unable to resolve moderation report.');
+      return;
+    }
+    toast.success(action === 'redact' ? 'Post redacted and removed from public feeds.' : 'Report dismissed.');
+    if (action === 'redact') {
+      fetchPlatformStats(token).then(setPlatformStats);
+    }
   };
 
   if (isLoading || !isAuthenticated) {
@@ -494,14 +520,14 @@ export default function DashboardPage() {
 
                       <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                         <button
-                          onClick={() => handleDismissReport(item.id)}
+                          onClick={() => handleResolveReport(item.id, 'dismiss')}
                           className="btn btn-secondary btn-sm"
                           style={{ borderRadius: 'var(--radius-full)' }}
                         >
                           Approve / Clear
                         </button>
                         <button
-                          onClick={() => handleDismissReport(item.id)}
+                          onClick={() => handleResolveReport(item.id, 'redact')}
                           className="btn btn-ghost btn-sm"
                           style={{ color: 'var(--accent-rose)' }}
                         >
