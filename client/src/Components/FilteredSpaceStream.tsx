@@ -101,13 +101,11 @@ export default function FilteredSpaceStream({
                 <div className="story-meta-row">
                   {item.category === 'confession' || item.author.username === 'Anonymous Developer' ? (
                     <span className="story-author-chip">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img className="story-author-avatar" src={item.author.avatar} alt={item.author.name} />
                       <span>{item.author.name}</span>
                     </span>
                   ) : (
                     <Link href={`/profile/${item.author.username}`} className="story-author-chip">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img className="story-author-avatar" src={item.author.avatar} alt={item.author.name} />
                       <span>{item.author.name}</span>
                     </Link>

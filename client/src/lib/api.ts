@@ -23,10 +23,118 @@ function getFetchOptions(token?: string | null, hasJsonBody = false): RequestIni
   };
 }
 
+export interface AuthUser {
+  id?: string;
+  name: string;
+  username: string;
+  email: string;
+  role: 'author' | 'admin' | 'user';
+  avatar?: string;
+  avatarUrl?: string | null;
+  bio?: string | null;
+}
+
 export interface RefreshSessionResult {
   success: boolean;
   token?: string;
-  user?: any;
+  user?: AuthUser;
+}
+
+export interface AdminUserItem {
+  id: string;
+  name?: string | null;
+  username?: string | null;
+  email: string;
+  role: 'admin' | 'user';
+  postsCount?: number;
+  _count?: { posts?: number };
+  status?: string;
+}
+
+export interface RawPostAuthor {
+  id?: string;
+  name?: string;
+  username?: string;
+  avatar?: string;
+  avatarUrl?: string | null;
+  role?: string;
+  bio?: string;
+}
+
+export interface RawPostMetadata {
+  thumbnail?: Post['thumbnail'];
+  confessionCategory?: string;
+  alias?: string;
+  avatarIcon?: string;
+  level?: string;
+  duration?: string;
+  totalSteps?: number;
+  completedSteps?: number;
+  status?: string;
+  lastPracticed?: string;
+  [key: string]: unknown;
+}
+
+export interface RawPostInput {
+  id?: string;
+  authorId?: string;
+  title?: string;
+  slug?: string;
+  summary?: string;
+  message?: string;
+  content?: string | { body?: unknown } | null;
+  contentText?: string;
+  format?: string;
+  category?: string;
+  isAnonymous?: boolean;
+  author?: RawPostAuthor | null;
+  readTime?: string;
+  readingTimeMinutes?: number;
+  relates?: number;
+  clapsCount?: number;
+  commentsCount?: number;
+  publishedAt?: string | Date | null;
+  tags?: string[];
+  thumbnail?: Post['thumbnail'];
+  alias?: string;
+  avatarIcon?: string;
+  metadata?: RawPostMetadata | null;
+}
+
+export interface RawCommentInput {
+  id: string;
+  postId: string;
+  authorId: string;
+  author?: RawPostAuthor | null;
+  authorName?: string;
+  authorUsername?: string;
+  authorAvatar?: string;
+  content?: string;
+  parentId?: string | null;
+  createdAt?: string | Date | null;
+  replies?: RawCommentInput[];
+}
+
+interface RawSessionInput {
+  id: string;
+  ipAddress?: string;
+  userAgent?: string;
+  deviceName?: string;
+  deviceType?: string;
+  browser?: string;
+  os?: string;
+  lastActiveAt?: string | Date | null;
+  isCurrent?: boolean;
+  metadata?: {
+    deviceType?: string;
+    browser?: string;
+    os?: string;
+  } | null;
+}
+
+function getErrorMessage(err: unknown, fallback?: string): string | undefined {
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }
 
 let inFlightRefreshPromise: Promise<RefreshSessionResult> | null = null;
@@ -93,7 +201,7 @@ export async function authorizedFetch(
 
 // ----------------- DATA NORMALIZERS (DB -> CLIENT) -----------------
 
-export function normalizePost(p: any): Post {
+export function normalizePost(p: RawPostInput): Post {
   if (!p) {
     throw new Error('Cannot normalize null or undefined post');
   }
@@ -118,13 +226,15 @@ export function normalizePost(p: any): Post {
     contentText = p.contentText || '';
   }
 
+  const formatKey = p.format || p.category || 'article';
+
   return {
     id: p.id || '',
     title: p.title || 'Untitled Post',
     slug: p.slug || '',
     summary: p.summary || contentText.slice(0, 160),
     content: contentText,
-    category: categoryMap[p.format || p.category] || 'article',
+    category: categoryMap[formatKey] || 'article',
     author: {
       id: authorData.id || p.authorId,
       name: authorData.name || (p.isAnonymous ? 'Anonymous Developer' : 'Author'),
@@ -144,7 +254,7 @@ export function normalizePost(p: any): Post {
   };
 }
 
-function extractPostContent(p: any): string {
+function extractPostContent(p: RawPostInput): string {
   if (typeof p.content === 'string') return p.content;
   if (typeof p.content === 'object' && p.content !== null && 'body' in p.content) {
     return String(p.content.body);
@@ -152,7 +262,7 @@ function extractPostContent(p: any): string {
   return p.contentText || '';
 }
 
-export function normalizeConfession(p: any): Confession {
+export function normalizeConfession(p: RawPostInput): Confession {
   const categoryLabels: Record<string, string> = {
     incidents: 'Incidents & Production',
     imposter: 'Imposter Syndrome',
@@ -165,7 +275,7 @@ export function normalizeConfession(p: any): Confession {
   const body = extractPostContent(p) || p.summary || p.message || '';
 
   return {
-    id: p.id,
+    id: p.id || '',
     title: p.title || undefined,
     alias: p.metadata?.alias || p.author?.name || p.alias || 'Anonymous Developer',
     avatarIcon: p.metadata?.avatarIcon || p.avatarIcon || 'fox',
@@ -180,8 +290,8 @@ export function normalizeConfession(p: any): Confession {
   };
 }
 
-export function normalizeTutorial(p: any): TutorialTrack {
-  const meta = p.metadata || {};
+export function normalizeTutorial(p: RawPostInput): TutorialTrack {
+  const meta: RawPostMetadata = p.metadata || {};
   const contentText = extractPostContent(p);
 
   let headingCount = 0;
@@ -197,16 +307,25 @@ export function normalizeTutorial(p: any): TutorialTrack {
     }
   }
 
+  const level: TutorialTrack['level'] =
+    meta.level === 'Beginner' || meta.level === 'Intermediate' || meta.level === 'Advanced'
+      ? meta.level
+      : 'Intermediate';
+  const status: TutorialTrack['status'] =
+    meta.status === 'started' || meta.status === 'completed' || meta.status === 'saved'
+      ? meta.status
+      : 'saved';
+
   return {
-    id: p.id,
+    id: p.id || '',
     slug: p.slug || '',
     title: p.title || 'Untitled Tutorial',
     description: p.summary || '',
-    level: meta.level || 'Intermediate',
+    level,
     duration: meta.duration || `${p.readingTimeMinutes || 15} mins`,
     totalSteps: meta.totalSteps || (headingCount > 0 ? headingCount : 1),
     completedSteps: meta.completedSteps || 0,
-    status: meta.status || 'saved',
+    status,
     tags: Array.isArray(p.tags) ? p.tags : ['Engineering'],
     lastPracticed:
       meta.lastPracticed ||
@@ -240,7 +359,7 @@ export async function fetchFeed(
     });
     if (!res.ok) throw new Error('Backend feed unavailable');
     const data = await res.json();
-    const rawPosts: any[] = Array.isArray(data) ? data : data.posts || [];
+    const rawPosts: RawPostInput[] = Array.isArray(data) ? data : data.posts || [];
     const stories = rawPosts.map(normalizePost);
     return {
       featured: stories.length > 0 ? stories[0] : null,
@@ -261,7 +380,7 @@ export async function fetchSpaceFeed(space: string): Promise<Post[]> {
     });
     if (!res.ok) throw new Error(`Space feed for ${space} unavailable`);
     const data = await res.json();
-    const rawPosts: any[] = data.posts || [];
+    const rawPosts: RawPostInput[] = data.posts || [];
     return rawPosts.map(normalizePost);
   } catch {
     return [];
@@ -301,7 +420,7 @@ export async function fetchTutorials(): Promise<TutorialTrack[]> {
     });
     if (!res.ok) return [];
     const data = await res.json();
-    const rawPosts: any[] = data.posts || [];
+    const rawPosts: RawPostInput[] = data.posts || [];
     return rawPosts.map(normalizeTutorial);
   } catch {
     return [];
@@ -315,7 +434,7 @@ export async function fetchConfessions(): Promise<Confession[]> {
     });
     if (!res.ok) return [];
     const data = await res.json();
-    const rawPosts: any[] = data.posts || [];
+    const rawPosts: RawPostInput[] = data.posts || [];
     return rawPosts.map(normalizeConfession);
   } catch {
     return [];
@@ -360,10 +479,10 @@ export async function createPost(
       post: data.post ? normalizePost(data.post) : undefined,
       message: data.message
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     return {
       success: false,
-      message: err?.message || 'Network error creating post'
+      message: getErrorMessage(err, 'Network error creating post')
     };
   }
 }
@@ -392,10 +511,10 @@ export async function updatePost(
       post: data.post ? normalizePost(data.post) : undefined,
       message: data.message
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     return {
       success: false,
-      message: err?.message || 'Network error updating post'
+      message: getErrorMessage(err, 'Network error updating post')
     };
   }
 }
@@ -405,7 +524,7 @@ export async function fetchAuthorDrafts(token?: string | null): Promise<Post[]> 
     const res = await authorizedFetch(`${API_BASE}/api/post/drafts`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
-    const rawDrafts: any[] = data.drafts || [];
+    const rawDrafts: RawPostInput[] = data.drafts || [];
     return rawDrafts.map(normalizePost);
   } catch {
     return [];
@@ -490,7 +609,7 @@ export async function fetchTags(): Promise<TagItem[]> {
 
 export async function loginUser(
   body: { email?: string; username?: string; password?: string; role?: string }
-): Promise<{ success: boolean; token?: string; user?: any; message?: string }> {
+): Promise<{ success: boolean; token?: string; user?: AuthUser; message?: string }> {
   try {
     const endpoint = body.role === 'admin' ? `${API_BASE}/api/admin/login` : `${API_BASE}/api/auth/login`;
     const payload = body.role === 'admin'
@@ -505,7 +624,7 @@ export async function loginUser(
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80';
-      const user = data.user
+      const user: AuthUser = data.user
         ? { ...data.user, avatar: data.user.avatar || data.user.avatarUrl || defaultAvatar }
         : {
             name: body.role === 'admin' ? 'Security Admin' : (body.email?.split('@')[0] || 'User'),
@@ -517,14 +636,14 @@ export async function loginUser(
       return { success: true, token: data.accessToken || data.token, user, message: data.message };
     }
     return { success: false, message: data.message || 'Login failed' };
-  } catch (err: any) {
-    return { success: false, message: err?.message || 'Network error during login' };
+  } catch (err: unknown) {
+    return { success: false, message: getErrorMessage(err, 'Network error during login') };
   }
 }
 
 export async function registerUser(
   body: { name?: string; username: string; email: string; phone?: string; password?: string; privacyPolicyAccepted?: boolean }
-): Promise<{ success: boolean; token?: string; user?: any; message?: string }> {
+): Promise<{ success: boolean; token?: string; user?: AuthUser; message?: string }> {
   try {
     const res = await fetch(`${API_BASE}/api/auth/register`, {
       method: 'POST',
@@ -540,7 +659,7 @@ export async function registerUser(
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80';
-      const user = data.user
+      const user: AuthUser = data.user
         ? { ...data.user, avatar: data.user.avatar || data.user.avatarUrl || defaultAvatar }
         : {
             name: body.name || body.username,
@@ -552,8 +671,8 @@ export async function registerUser(
       return { success: true, token: data.accessToken || data.token, user, message: data.message };
     }
     return { success: false, message: data.message || 'Registration failed' };
-  } catch (err: any) {
-    return { success: false, message: err?.message || 'Network error during registration' };
+  } catch (err: unknown) {
+    return { success: false, message: getErrorMessage(err, 'Network error during registration') };
   }
 }
 
@@ -684,8 +803,8 @@ export async function clapPost(
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { success: false, message: data.message || 'Failed to record clap' };
     return { success: true, totalClaps: data.totalClaps, userClaps: data.userClaps };
-  } catch (err: any) {
-    return { success: false, message: err?.message };
+  } catch (err: unknown) {
+    return { success: false, message: getErrorMessage(err) };
   }
 }
 
@@ -703,8 +822,8 @@ export async function toggleBookmark(
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { success: false, bookmarked: false, message: data.message || 'Failed to toggle bookmark' };
     return { success: true, bookmarked: Boolean(data.bookmarked) };
-  } catch (err: any) {
-    return { success: false, bookmarked: false, message: err?.message };
+  } catch (err: unknown) {
+    return { success: false, bookmarked: false, message: getErrorMessage(err) };
   }
 }
 
@@ -760,7 +879,7 @@ export async function fetchBookmarks(token?: string | null): Promise<Post[]> {
     const res = await authorizedFetch(`${API_BASE}/api/bookmarks`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
-    const rawBookmarks: any[] = data.bookmarks || [];
+    const rawBookmarks: RawPostInput[] = data.bookmarks || [];
     return rawBookmarks.map(normalizePost);
   } catch {
     return [];
@@ -782,7 +901,7 @@ export interface CommentItem {
   replies?: CommentItem[];
 }
 
-export function normalizeComment(c: any): CommentItem {
+export function normalizeComment(c: RawCommentInput): CommentItem {
   const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=80&q=80';
   const authorObj = c.author || {};
   const formattedDate = c.createdAt
@@ -815,7 +934,7 @@ export async function fetchComments(postId: string): Promise<CommentItem[]> {
     });
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
-    const rawComments: any[] = data.comments || [];
+    const rawComments: RawCommentInput[] = data.comments || [];
     return rawComments.map(normalizeComment);
   } catch {
     return [];
@@ -845,8 +964,8 @@ export async function addComment(
       comment: data.comment ? normalizeComment(data.comment) : undefined,
       message: data.message,
     };
-  } catch (err: any) {
-    return { success: false, message: err?.message || 'Network error posting comment' };
+  } catch (err: unknown) {
+    return { success: false, message: getErrorMessage(err, 'Network error posting comment') };
   }
 }
 
@@ -882,8 +1001,8 @@ export async function toggleFollow(
       return { success: false, following: false, message: data.message || 'Failed to update follow status' };
     }
     return { success: true, following: Boolean(data.following) };
-  } catch (err: any) {
-    return { success: false, following: false, message: err?.message };
+  } catch (err: unknown) {
+    return { success: false, following: false, message: getErrorMessage(err) };
   }
 }
 
@@ -892,7 +1011,7 @@ export async function fetchFollowingFeed(token?: string | null): Promise<Post[]>
     const res = await authorizedFetch(`${API_BASE}/api/posts/feed/following`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
-    const rawPosts: any[] = data.posts || [];
+    const rawPosts: RawPostInput[] = data.posts || [];
     return rawPosts.map(normalizePost);
   } catch {
     return [];
@@ -916,7 +1035,7 @@ export async function fetchActiveSessions(token?: string | null): Promise<Device
     const res = await authorizedFetch(`${API_BASE}/api/auth/sessions`, {}, token, false);
     if (!res.ok) return [];
     const data = await res.json().catch(() => ({}));
-    const rawSessions: any[] = data.sessions || [];
+    const rawSessions: RawSessionInput[] = data.sessions || [];
     return rawSessions.map((s) => {
       const meta = s.metadata || {};
       return {
@@ -1023,7 +1142,7 @@ export async function fetchUserProfile(
 export async function updateUserProfile(
   data: { name?: string; bio?: string | null; avatarUrl?: string | null },
   token?: string | null
-): Promise<{ success: boolean; profile?: any; message?: string }> {
+): Promise<{ success: boolean; profile?: UserProfile; message?: string }> {
   try {
     const res = await authorizedFetch(
       `${API_BASE}/api/user/me/profile`,
@@ -1039,8 +1158,8 @@ export async function updateUserProfile(
       return { success: true, profile: result.profile, message: result.message };
     }
     return { success: false, message: result.message || 'Failed to update profile' };
-  } catch (err: any) {
-    return { success: false, message: err?.message || 'Network error updating profile' };
+  } catch (err: unknown) {
+    return { success: false, message: getErrorMessage(err, 'Network error updating profile') };
   }
 }
 
@@ -1102,8 +1221,8 @@ export async function updateUserPreferences(
       return { success: false, message: data.message || 'Failed to update preferences' };
     }
     return { success: true, preferences: data.preferences, message: data.message };
-  } catch (err: any) {
-    return { success: false, message: err?.message || 'Network error updating preferences' };
+  } catch (err: unknown) {
+    return { success: false, message: getErrorMessage(err, 'Network error updating preferences') };
   }
 }
 
@@ -1203,7 +1322,7 @@ export async function fetchPlatformStats(token?: string | null): Promise<Platfor
   };
 }
 
-export async function fetchAdminUsers(token?: string | null): Promise<any[]> {
+export async function fetchAdminUsers(token?: string | null): Promise<AdminUserItem[]> {
   try {
     const res = await authorizedFetch(`${API_BASE}/api/admin/users`, {}, token, false);
     if (!res.ok) return [];

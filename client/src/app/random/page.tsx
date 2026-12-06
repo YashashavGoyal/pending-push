@@ -93,7 +93,6 @@ export default function RandomPage() {
               </h1>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginTop: 'var(--space-3)', fontSize: '0.825rem', color: 'var(--text-muted)' }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   style={{ width: '1.75rem', height: '1.75rem', borderRadius: 'var(--radius-full)', objectFit: 'cover' }}
                   src={currentStory.author.avatar}

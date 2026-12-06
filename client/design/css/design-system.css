@@ -49,10 +49,10 @@
   --status-emerald: #10b981;         /* Verified / completion indicator */
 
   /* Typography */
-  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-serif: 'Lora', 'Charter', Georgia, serif;
-  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-display: var(--font-jakarta-loaded), 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-body: var(--font-jakarta-loaded), 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: var(--font-lora-loaded), 'Lora', 'Charter', Georgia, serif;
+  --font-mono: var(--font-mono-loaded), 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
 
   /* Friendly Rounded Radii (Welcoming & Approachable) */
   --radius-xs: 6px;

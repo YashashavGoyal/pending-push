@@ -123,7 +123,7 @@ function RegisterContent() {
         privacyPolicyAccepted: acceptedCheckbox
       });
 
-      if (res.success && res.token) {
+      if (res.success && res.token && res.user) {
         hasSubmittedRef.current = true;
         setSuccessMsg(
           rawNext
@@ -142,9 +142,10 @@ function RegisterContent() {
         setShowPolicyModal(false);
         setErrorMsg(res.message || 'Registration failed. Please check your information.');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setShowPolicyModal(false);
-      setErrorMsg(err?.message || 'Unable to complete registration. Please check your network and try again.');
+      const msg = err instanceof Error ? err.message : undefined;
+      setErrorMsg(msg || 'Unable to complete registration. Please check your network and try again.');
     } finally {
       setLoading(false);
     }

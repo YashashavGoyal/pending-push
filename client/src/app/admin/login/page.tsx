@@ -48,7 +48,7 @@ export default function AdminLoginPage() {
         role: 'admin'
       });
 
-      if (res.success && res.token) {
+      if (res.success && res.token && res.user) {
         setSuccessMsg(res.message || 'Administrator authenticated! Redirecting to Operations Console...');
         login(res.token, res.user);
 
@@ -59,8 +59,9 @@ export default function AdminLoginPage() {
       } else {
         setErrorMsg(res.message || 'Access denied. Invalid administrator credentials or privileges.');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to security authentication service. Please try again.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setErrorMsg(msg || 'Unable to connect to security authentication service. Please try again.');
     } finally {
       setLoading(false);
     }

@@ -205,7 +205,6 @@ export default function TutorialRunnerClient({ post }: TutorialRunnerClientProps
                 gap: 'var(--space-3)'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img style={{ width: '2.5rem', height: '2.5rem', borderRadius: 'var(--radius-full)', objectFit: 'cover' }} src={post.author.avatar} alt={post.author.name} />
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{post.author.name}</div>

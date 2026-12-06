@@ -65,7 +65,6 @@ export default async function HomePage() {
 
                     <div className="story-meta-row">
                       <Link href={`/profile/${featured.author.username}`} className="story-author-chip">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img className="story-author-avatar" src={featured.author.avatar} alt={featured.author.name} />
                         <span>{featured.author.name} (@{featured.author.username})</span>
                       </Link>

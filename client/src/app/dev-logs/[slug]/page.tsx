@@ -77,7 +77,6 @@ export default async function DevLogDetailPage({ params }: PageProps) {
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-3)', fontSize: '0.825rem', color: 'var(--text-muted)', paddingBottom: 'var(--space-4)', borderBottom: '1px solid var(--border-subtle)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     style={{ width: '1.75rem', height: '1.75rem', borderRadius: '999px', objectFit: 'cover' }}
                     src={authorAvatar}

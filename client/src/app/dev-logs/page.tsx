@@ -126,7 +126,6 @@ export default async function DevLogsPage() {
 
                 <div className="story-meta-row" style={{ fontSize: '0.8rem' }}>
                   <Link href={`/profile/${spotlight.author.username}`} className="story-author-chip">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       className="story-author-avatar"
                       src={spotlight.author.avatar}

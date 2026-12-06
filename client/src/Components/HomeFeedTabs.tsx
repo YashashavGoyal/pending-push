@@ -139,13 +139,11 @@ export default function HomeFeedTabs({ initialStories }: HomeFeedTabsProps) {
                 <div className="story-meta-row">
                   {story.category === 'confession' || story.author.username === 'Anonymous Developer' ? (
                     <span className="story-author-chip">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img className="story-author-avatar" src={story.author.avatar} alt={story.author.name} />
                       <span>{story.author.name}</span>
                     </span>
                   ) : (
                     <Link href={`/profile/${story.author.username}`} className="story-author-chip">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img className="story-author-avatar" src={story.author.avatar} alt={story.author.name} />
                       <span>{story.author.name}</span>
                     </Link>

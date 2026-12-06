@@ -62,7 +62,7 @@ function LoginContent() {
         role: 'author'
       });
 
-      if (res.success && res.token) {
+      if (res.success && res.token && res.user) {
         hasSubmittedRef.current = true;
         setSuccessMsg(
           rawNext
@@ -78,8 +78,9 @@ function LoginContent() {
       } else {
         setErrorMsg(res.message || 'Invalid credentials. Please verify your email and password.');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to authentication server. Please try again.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setErrorMsg(msg || 'Unable to connect to authentication server. Please try again.');
     } finally {
       setLoading(false);
     }
