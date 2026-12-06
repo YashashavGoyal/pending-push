@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTheme } from './ThemeProvider';
 import { useAuth } from '@/lib/auth-context';
+import { useIsClient } from '@/lib/storage-store';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -12,14 +14,14 @@ export default function Navbar() {
   const { user, isAuthenticated, logout, isLoading } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient();
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const currentUrl = mounted ? getCurrentRelativeUrl() : pathname;
+  const loginHref = buildAuthHref('/login', currentUrl);
+  const registerHref = buildAuthHref('/register', currentUrl);
 
-  // 1. Completely hide navbar on focused auth and studio pages (/login, /register, /studio)
-  if (pathname === '/login' || pathname === '/register' || pathname === '/studio') {
+  // 1. Completely hide navbar on focused auth and studio pages
+  if (pathname === '/login' || pathname === '/register' || pathname === '/reset-password' || pathname === '/studio' || pathname === '/admin/login') {
     return null;
   }
 
@@ -155,6 +157,7 @@ export default function Navbar() {
                   className="user-avatar-btn"
                   onClick={() => setDropdownOpen(!dropdownOpen)}
                   aria-label="Open User Menu"
+                  aria-expanded={dropdownOpen}
                   style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', background: 'none', border: 'none', cursor: 'pointer' }}
                 >
                   <img
@@ -266,14 +269,14 @@ export default function Navbar() {
             /* LOGGED OUT STATE */
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <Link
-                href="/login"
+                href={loginHref}
                 className="btn btn-secondary btn-sm"
                 style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.85rem' }}
               >
                 Sign In
               </Link>
               <Link
-                href="/register"
+                href={registerHref}
                 className="btn btn-primary btn-sm"
                 style={{ borderRadius: 'var(--radius-full)', padding: '0.35rem 0.85rem' }}
               >
@@ -283,7 +286,12 @@ export default function Navbar() {
           )}
 
           {/* Mobile Drawer Trigger */}
-          <button className="mobile-nav-toggle" onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}>
+          <button
+            className="mobile-nav-toggle"
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileDrawerOpen}
+            onClick={() => setMobileDrawerOpen(!mobileDrawerOpen)}
+          >
             <span className="icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <line x1="4" y1="12" x2="20" y2="12" />
@@ -321,8 +329,8 @@ export default function Navbar() {
             </>
           ) : (
             <>
-              <Link href="/login" className="dropdown-link" onClick={() => setMobileDrawerOpen(false)} style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>Sign In</Link>
-              <Link href="/register" className="dropdown-link" onClick={() => setMobileDrawerOpen(false)}>Create Account</Link>
+              <Link href={loginHref} className="dropdown-link" onClick={() => setMobileDrawerOpen(false)} style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>Sign In</Link>
+              <Link href={registerHref} className="dropdown-link" onClick={() => setMobileDrawerOpen(false)}>Create Account</Link>
             </>
           )}
         </div>

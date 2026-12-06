@@ -34,7 +34,7 @@ export default function ActivityHeatmap({ activity, username }: ActivityHeatmapP
       case 4:
         return 'var(--brand-terracotta, #f97316)';
       default:
-        return 'var(--bg-tertiary, rgba(255, 255, 255, 0.04))';
+        return 'var(--bg-subtle, rgba(148, 163, 184, 0.16))';
     }
   };
 

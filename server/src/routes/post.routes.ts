@@ -1,15 +1,35 @@
 import { FastifyInstance } from 'fastify';
 import { PostController } from '../controllers/post.controller.js';
-import { authPreHandler } from '../middleware/auth.middleware.js';
-import { validateBody } from '../middleware/validate.middleware.js';
-import { createPostSchema, updatePostSchema } from '../validators/post.validator.js';
+import { authPreHandler, optionalAuthPreHandler } from '../middleware/auth.middleware.js';
+import { validateBody, validateParams, validateQuery } from '../middleware/validate.middleware.js';
+import { getSharedLimiter, ipRateLimitKey, userRateLimitKey } from '../utils/rate-limit-keys.js';
+import {
+  createPostSchema,
+  updatePostSchema,
+  postIdParamSchema,
+  feedQuerySchema,
+  paginationQuerySchema,
+  randomQuerySchema,
+  reportPostSchema,
+} from '../validators/post.validator.js';
 
 export const registerPostRoutes = (fastify: FastifyInstance, postController: PostController): void => {
+  const createPostLimiter = getSharedLimiter(fastify, 'post-create', {
+    max: 4,
+    timeWindow: '10 minutes',
+    keyGenerator: userRateLimitKey,
+  });
+  const reportPostLimiter = getSharedLimiter(fastify, 'post-report', {
+    max: 10,
+    timeWindow: '5 minutes',
+    keyGenerator: ipRateLimitKey,
+  });
+
   // Author Drafts (Placed before parametric routes)
   fastify.get(
     '/drafts',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get all draft posts for authenticated author',
         tags: ['Posts', 'Author Studio'],
@@ -21,9 +41,10 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/new',
     {
-      preHandler: [authPreHandler, validateBody(createPostSchema)],
+      config: { rateLimit: false },
+      preHandler: [createPostLimiter, optionalAuthPreHandler, validateBody(createPostSchema)],
       schema: {
-        description: 'Create a new blog post or draft',
+        description: 'Create a new blog post, draft, or anonymous confession',
         tags: ['Posts', 'Author Studio'],
       },
     },
@@ -33,9 +54,10 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/',
     {
-      preHandler: [authPreHandler, validateBody(createPostSchema)],
+      config: { rateLimit: false },
+      preHandler: [createPostLimiter, optionalAuthPreHandler, validateBody(createPostSchema)],
       schema: {
-        description: 'Create a new blog post or draft (RESTful)',
+        description: 'Create a new blog post, draft, or anonymous confession (RESTful)',
         tags: ['Posts', 'Author Studio'],
       },
     },
@@ -45,7 +67,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/:id/publish',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(postIdParamSchema)],
       schema: {
         description: 'Publish an existing draft post',
         tags: ['Posts', 'Author Studio'],
@@ -57,7 +79,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.post(
     '/:id/unpublish',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(postIdParamSchema)],
       schema: {
         description: 'Unpublish a post back to draft',
         tags: ['Posts', 'Author Studio'],
@@ -69,7 +91,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/:id/edit',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(postIdParamSchema)],
       schema: {
         description: 'Fetch post/draft for author studio editing',
         tags: ['Posts', 'Author Studio'],
@@ -81,7 +103,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.put(
     '/:id',
     {
-      preHandler: [authPreHandler, validateBody(updatePostSchema)],
+      preHandler: [authPreHandler, validateParams(postIdParamSchema), validateBody(updatePostSchema)],
       schema: {
         description: 'Update an existing blog post or draft (RESTful PUT)',
         tags: ['Posts', 'Author Studio'],
@@ -93,7 +115,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.patch(
     '/:id',
     {
-      preHandler: [authPreHandler, validateBody(updatePostSchema)],
+      preHandler: [authPreHandler, validateParams(postIdParamSchema), validateBody(updatePostSchema)],
       schema: {
         description: 'Update an existing blog post or draft (RESTful PATCH)',
         tags: ['Posts', 'Author Studio'],
@@ -105,7 +127,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.patch(
     '/:id/edit',
     {
-      preHandler: [authPreHandler, validateBody(updatePostSchema)],
+      preHandler: [authPreHandler, validateParams(postIdParamSchema), validateBody(updatePostSchema)],
       schema: {
         description: 'Edit an existing blog post (legacy)',
         tags: ['Posts'],
@@ -117,7 +139,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.delete(
     '/:id',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(postIdParamSchema)],
       schema: {
         description: 'Delete a blog post (RESTful)',
         tags: ['Posts', 'Author Studio'],
@@ -129,7 +151,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.delete(
     '/:id/delete',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateParams(postIdParamSchema)],
       schema: {
         description: 'Delete a blog post (legacy)',
         tags: ['Posts'],
@@ -141,7 +163,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/read',
     {
-      preHandler: authPreHandler,
+      preHandler: [authPreHandler, validateQuery(paginationQuerySchema)],
       schema: {
         description: 'Get all posts by authenticated user',
         tags: ['Posts'],
@@ -153,6 +175,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/page/:num',
     {
+      preHandler: validateQuery(feedQuerySchema),
       schema: {
         description: 'Get paginated feed of posts',
         tags: ['Posts'],
@@ -164,6 +187,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/feed',
     {
+      preHandler: validateQuery(feedQuerySchema),
       schema: {
         description: 'Get blog post feed (optional ?format=article|dev_log|tutorial|confession)',
         tags: ['Posts'],
@@ -175,6 +199,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/',
     {
+      preHandler: validateQuery(feedQuerySchema),
       schema: {
         description: 'Get platform post feed with format filters',
         tags: ['Posts'],
@@ -186,6 +211,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/spaces/:space',
     {
+      preHandler: validateQuery(paginationQuerySchema),
       schema: {
         description: 'Get dedicated space feed (articles, dev-logs, tutorials, confessions)',
         tags: ['Posts', 'Spaces'],
@@ -197,6 +223,7 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
   fastify.get(
     '/random',
     {
+      preHandler: validateQuery(randomQuerySchema),
       schema: {
         description: 'Get a random post for the Surprise Me reader',
         tags: ['Posts'],
@@ -214,5 +241,18 @@ export const registerPostRoutes = (fastify: FastifyInstance, postController: Pos
       },
     },
     postController.getBySlug
+  );
+
+  fastify.post(
+    '/:id/report',
+    {
+      config: { rateLimit: false },
+      preHandler: [reportPostLimiter, optionalAuthPreHandler, validateParams(postIdParamSchema), validateBody(reportPostSchema)],
+      schema: {
+        description: 'Flag a published post or confession for moderation review',
+        tags: ['Posts', 'Moderation'],
+      },
+    },
+    postController.report
   );
 };

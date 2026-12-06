@@ -27,8 +27,19 @@ export class RealtimeController {
       throw new UnauthorizedError('Unauthorized');
     }
 
+    const query = (request.query as { postId?: string }) || {};
+    const allowedRooms = [`user:${userId}`];
+    if (
+      query.postId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query.postId)
+    ) {
+      allowedRooms.push(`post:${query.postId}`);
+    }
+
     const tokenResponse = await this.realtimeService.getClientToken(userId, {
       role: request.user?.role,
+      allowedRooms,
+      canPublish: false,
     });
 
     reply.status(200).send({

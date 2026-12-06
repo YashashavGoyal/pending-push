@@ -15,6 +15,7 @@ import { IContactRepository } from './repositories/interfaces/contact.repository
 import { IInteractionRepository } from './repositories/interfaces/interaction.repository.interface.js';
 import { IAnalyticsRepository } from './repositories/interfaces/analytics.repository.interface.js';
 import { ITagRepository } from './repositories/interfaces/tag.repository.interface.js';
+import { IReportRepository } from './repositories/interfaces/report.repository.interface.js';
 import { UserDrizzleRepository } from './repositories/drizzle/user.drizzle.repository.js';
 import { SessionDrizzleRepository } from './repositories/drizzle/session.drizzle.repository.js';
 import { PostDrizzleRepository } from './repositories/drizzle/post.drizzle.repository.js';
@@ -22,6 +23,7 @@ import { ContactDrizzleRepository } from './repositories/drizzle/contact.drizzle
 import { InteractionDrizzleRepository } from './repositories/drizzle/interaction.drizzle.repository.js';
 import { AnalyticsDrizzleRepository } from './repositories/drizzle/analytics.drizzle.repository.js';
 import { TagDrizzleRepository } from './repositories/drizzle/tag.drizzle.repository.js';
+import { ReportDrizzleRepository } from './repositories/drizzle/report.drizzle.repository.js';
 import { AuthService } from './services/auth.service.js';
 import { PostService } from './services/post.service.js';
 import { ContactService } from './services/contact.service.js';
@@ -39,7 +41,10 @@ import { InteractionController } from './controllers/interaction.controller.js';
 import { AnalyticsController } from './controllers/analytics.controller.js';
 import { TagController } from './controllers/tag.controller.js';
 import { RealtimeService } from './services/realtime.service.js';
+import { EmailService, IEmailService } from './services/email.service.js';
 import { RealtimeController } from './controllers/realtime.controller.js';
+import { registerObservabilityRoutes, ObservabilityChecks } from './routes/observability.routes.js';
+import { extractVerifiedUserId, hybridRateLimitKey } from './utils/rate-limit-keys.js';
 
 export interface AppDependencies {
   userRepository?: IUserRepository;
@@ -49,11 +54,16 @@ export interface AppDependencies {
   interactionRepository?: IInteractionRepository;
   analyticsRepository?: IAnalyticsRepository;
   tagRepository?: ITagRepository;
+  reportRepository?: IReportRepository;
   realtimeService?: RealtimeService;
+  emailService?: IEmailService;
+  observabilityChecks?: ObservabilityChecks;
+  enableRateLimitInTest?: boolean;
 }
 
 export const createApp = async (dependencies?: AppDependencies): Promise<FastifyInstance> => {
   const fastify = Fastify({
+    trustProxy: true,
     logger: {
       level: config.nodeEnv === 'development' ? 'info' : 'warn',
     },
@@ -64,13 +74,20 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
 
   // Security Headers (OWASP Recommended)
   await fastify.register(helmet, {
-    contentSecurityPolicy: false, // Prevents breaking Swagger UI inline scripts & external assets
+    contentSecurityPolicy: false,
     crossOriginResourcePolicy: false,
   });
 
   // CORS
+  const allowedOrigins = Array.from(
+    new Set(
+      config.nodeEnv === 'production'
+        ? [config.clientUrl].filter(Boolean)
+        : [config.clientUrl, 'http://localhost:5173', 'http://localhost:3000'].filter(Boolean)
+    )
+  );
   await fastify.register(cors, {
-    origin: [config.clientUrl, 'http://localhost:5173', 'http://localhost:3000'],
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: true,
   });
@@ -78,9 +95,10 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
   // Rate Limiting (Anti-abuse & Credential Stuffing Protection)
   await fastify.register(rateLimit, {
     global: true,
-    max: 100, // 100 req/min general limit
+    keyGenerator: hybridRateLimitKey,
+    max: (req) => (extractVerifiedUserId(req) ? 250 : 120),
     timeWindow: '1 minute',
-    allowList: () => config.nodeEnv === 'test',
+    allowList: () => config.nodeEnv === 'test' && !dependencies?.enableRateLimitInTest,
   });
 
   // Cookies (HttpOnly session tokens)
@@ -89,58 +107,54 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
     hook: 'onRequest',
   });
 
-  // OpenAPI / Swagger Documentation
-  await fastify.register(swagger, {
-    openapi: {
-      info: {
-        title: 'Pending Push API Documentation',
-        description: 'High-performance REST API powering the Pending Push publishing platform',
-        version: '2.0.0',
-      },
-      servers: [
-        {
-          url: `http://${config.host}:${config.port}`,
-          description: 'Development Server',
+  if (config.nodeEnv !== 'production') {
+    // OpenAPI / Swagger Documentation (non-production)
+    await fastify.register(swagger, {
+      openapi: {
+        info: {
+          title: 'Pending Push API Documentation',
+          description: 'High-performance REST API powering the Pending Push publishing platform',
+          version: '2.0.0',
         },
-      ],
-      components: {
-        securitySchemes: {
-          bearerAuth: {
-            type: 'http',
-            scheme: 'bearer',
-            bearerFormat: 'JWT',
+        servers: [
+          {
+            url: `http://${config.host}:${config.port}`,
+            description: 'Development Server',
+          },
+        ],
+        components: {
+          securitySchemes: {
+            bearerAuth: {
+              type: 'http',
+              scheme: 'bearer',
+              bearerFormat: 'JWT',
+            },
           },
         },
       },
-    },
-  });
+    });
 
-  await fastify.register(swaggerUi, {
-    routePrefix: '/documentation',
-    uiConfig: {
-      docExpansion: 'list',
-      deepLinking: true,
-    },
-  });
+    await fastify.register(swaggerUi, {
+      routePrefix: '/documentation',
+      uiConfig: {
+        docExpansion: 'list',
+        deepLinking: true,
+      },
+    });
+  }
 
   // Health and root check
   fastify.get('/', async (_request: FastifyRequest, reply: FastifyReply) => {
     return reply.status(200).send({
       success: true,
       message: 'Welcome to Pending Push API (Fastify Engine)',
-      docs: '/documentation',
+      ...(config.nodeEnv !== 'production' ? { docs: '/documentation' } : {}),
       status: 'healthy',
       timestamp: new Date().toISOString(),
     });
   });
 
-  fastify.get('/health', async (_request: FastifyRequest, reply: FastifyReply) => {
-    return reply.status(200).send({
-      status: 'ok',
-      uptime: process.uptime(),
-      framework: 'Fastify',
-    });
-  });
+  registerObservabilityRoutes(fastify, dependencies?.observabilityChecks);
 
   // Dependency Injection Wiring
   const userRepository = dependencies?.userRepository || new UserDrizzleRepository();
@@ -150,15 +164,30 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
   const contactRepository = dependencies?.contactRepository || new ContactDrizzleRepository();
   const interactionRepository = dependencies?.interactionRepository || new InteractionDrizzleRepository();
   const analyticsRepository = dependencies?.analyticsRepository || new AnalyticsDrizzleRepository();
+  const reportRepository = dependencies?.reportRepository || new ReportDrizzleRepository();
 
-  const authService = new AuthService(userRepository, sessionRepository);
-  const postService = new PostService(postRepository);
+  fastify.decorate('userRepository', userRepository);
+
+  const emailService = dependencies?.emailService || new EmailService();
+  const authService = new AuthService(userRepository, sessionRepository, emailService);
+  const postService = new PostService(postRepository, reportRepository);
   const contactService = new ContactService(contactRepository);
-  const adminService = new AdminService(userRepository, postRepository, contactRepository, analyticsRepository);
+  const adminService = new AdminService(
+    userRepository,
+    postRepository,
+    contactRepository,
+    analyticsRepository,
+    sessionRepository,
+    reportRepository
+  );
   const userService = new UserService(userRepository);
   const analyticsService = new AnalyticsService(analyticsRepository, userRepository);
   const tagService = new TagService(tagRepository);
   const realtimeService = dependencies?.realtimeService || new RealtimeService();
+
+  fastify.addHook('onClose', async () => {
+    realtimeService.disconnect();
+  });
 
   const authController = new AuthController(authService);
   const postController = new PostController(postService);

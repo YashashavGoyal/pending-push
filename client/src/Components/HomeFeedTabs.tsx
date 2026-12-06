@@ -4,23 +4,26 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Post } from '@/lib/types';
 import { fetchFollowingFeed } from '@/lib/api';
-import FollowButton from './FollowButton';
+import { useAuth } from '@/lib/auth-context';
 
 interface HomeFeedTabsProps {
   initialStories: Post[];
 }
 
 export default function HomeFeedTabs({ initialStories }: HomeFeedTabsProps) {
+  const { token, isAuthenticated } = useAuth();
   const [activeTab, setActiveTab] = useState<'latest' | 'following'>('latest');
   const [followingStories, setFollowingStories] = useState<Post[]>([]);
+  const [hasFetchedFollowing, setHasFetchedFollowing] = useState(false);
   const [loadingFollowing, setLoadingFollowing] = useState(false);
 
   const handleSelectFollowing = async () => {
     setActiveTab('following');
-    if (followingStories.length === 0) {
+    if (isAuthenticated && !hasFetchedFollowing) {
       setLoadingFollowing(true);
-      const data = await fetchFollowingFeed();
+      const data = await fetchFollowingFeed(token);
       setFollowingStories(data);
+      setHasFetchedFollowing(true);
       setLoadingFollowing(false);
     }
   };
@@ -134,11 +137,17 @@ export default function HomeFeedTabs({ initialStories }: HomeFeedTabsProps) {
                   {story.summary}
                 </p>
                 <div className="story-meta-row">
-                  <Link href={`/profile/${story.author.username}`} className="story-author-chip">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img className="story-author-avatar" src={story.author.avatar} alt={story.author.name} />
-                    <span>{story.author.name}</span>
-                  </Link>
+                  {story.category === 'confession' || story.author.username === 'Anonymous Developer' ? (
+                    <span className="story-author-chip">
+                      <img className="story-author-avatar" src={story.author.avatar} alt={story.author.name} />
+                      <span>{story.author.name}</span>
+                    </span>
+                  ) : (
+                    <Link href={`/profile/${story.author.username}`} className="story-author-chip">
+                      <img className="story-author-avatar" src={story.author.avatar} alt={story.author.name} />
+                      <span>{story.author.name}</span>
+                    </Link>
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <span>{story.readTime}</span>
                     <span>•</span>

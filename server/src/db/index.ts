@@ -11,8 +11,10 @@ if (config.databaseUrl) {
     idle_timeout: 20,
     connect_timeout: 10,
   });
+} else if (config.nodeEnv === 'production') {
+  throw new Error('CRITICAL: DATABASE_URL environment variable must be set in production.');
 } else {
-  // Fallback dummy for initialization before DATABASE_URL is set
+  // Fallback dummy for offline test initialization when mocked repositories are used
   client = postgres('postgres://localhost:5432/pending_push', { max: 1 });
 }
 

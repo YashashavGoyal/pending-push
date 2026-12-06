@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 import {
   fetchBookmarks,
   toggleBookmark,
@@ -11,56 +13,123 @@ import {
   fetchPlatformStats,
   PlatformStats,
   fetchAdminUsers,
-  updateUserRole
+  updateUserRole,
+  fetchAdminReports,
+  resolveAdminReport
 } from '@/lib/api';
 import { Post } from '@/lib/types';
+import { useToast } from '@/Components/ToastProvider';
+
+interface AdminUser {
+  id: string;
+  name?: string | null;
+  username?: string | null;
+  email: string;
+  role: 'admin' | 'user';
+  postsCount?: number;
+  _count?: { posts?: number };
+  status?: string;
+}
+
+interface FlaggedItem {
+  id: string;
+  type: string;
+  title: string;
+  reason: string;
+  reportedBy: string;
+}
 
 export default function DashboardPage() {
-  const { user } = useAuth();
-  const [activeRole, setActiveRole] = useState<'author' | 'admin'>('author');
+  const router = useRouter();
+  const { user, token, isAuthenticated, isLoading } = useAuth();
+  const { toast } = useToast();
+  const [roleOverride, setRoleOverride] = useState<'author' | 'admin' | null>(null);
+  const activeRole: 'author' | 'admin' = user?.role === 'admin' ? (roleOverride ?? 'admin') : 'author';
   const [savedBookmarks, setSavedBookmarks] = useState<Post[]>([]);
   const [telemetry, setTelemetry] = useState<AuthorTelemetry | null>(null);
   const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null);
-  const [usersList, setUsersList] = useState<any[]>([]);
-  const [flaggedQueue, setFlaggedQueue] = useState<any[]>([]);
+  const [usersList, setUsersList] = useState<AdminUser[]>([]);
+  const [flaggedQueue, setFlaggedQueue] = useState<FlaggedItem[]>([]);
+  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
-    if (user?.role) {
-      setActiveRole(user.role);
+    if (!isLoading && !isAuthenticated) {
+      router.replace(buildAuthHref('/login', getCurrentRelativeUrl()));
     }
-    fetchBookmarks().then(setSavedBookmarks);
-    fetchAuthorTelemetry().then(setTelemetry);
-    fetchPlatformStats().then(setPlatformStats);
+  }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
     if (user?.role === 'admin') {
-      fetchAdminUsers().then(setUsersList);
+      fetchAdminUsers(token).then(setUsersList);
+      fetchPlatformStats(token).then(setPlatformStats);
+      fetchAdminReports(token).then((reports) =>
+        setFlaggedQueue(
+          reports.map((r) => ({
+            id: r.id,
+            type: r.postFormat,
+            title: r.postTitle,
+            reason: r.reason,
+            reportedBy: r.reporterUsername,
+          }))
+        )
+      );
     }
-  }, [user]);
+
+    fetchBookmarks(token).then(setSavedBookmarks);
+    fetchAuthorTelemetry(token).then(setTelemetry);
+  }, [user, token, isAuthenticated]);
 
   const handleRemoveBookmark = async (id: string, slug: string) => {
-    await toggleBookmark(id);
+    await toggleBookmark(id, token);
     setSavedBookmarks(prev => prev.filter(b => b.id !== id && b.slug !== slug));
   };
 
   const toggleUserRole = async (id: string) => {
     const target = usersList.find(u => u.id === id);
     if (!target) return;
-    const newRole = target.role === 'admin' ? 'user' : 'admin';
+    const previousRole = target.role;
+    const newRole: 'admin' | 'user' = previousRole === 'admin' ? 'user' : 'admin';
 
+    setActionError('');
     setUsersList(prev =>
-      prev.map(u => {
-        if (u.id === id) {
-          return { ...u, role: newRole };
-        }
-        return u;
-      })
+      prev.map(u => (u.id === id ? { ...u, role: newRole } : u))
     );
 
-    await updateUserRole(id, newRole);
+    const ok = await updateUserRole(id, newRole, token);
+    if (!ok) {
+      setUsersList(prev =>
+        prev.map(u => (u.id === id ? { ...u, role: previousRole } : u))
+      );
+      setActionError('Failed to update user role. Please verify administrator permissions.');
+    }
   };
 
-  const handleDismissReport = (id: string) => {
+  const handleResolveReport = async (id: string, action: 'dismiss' | 'redact') => {
+    const previous = flaggedQueue;
     setFlaggedQueue(prev => prev.filter(r => r.id !== id));
+    const res = await resolveAdminReport(id, action, token);
+    if (!res.success) {
+      setFlaggedQueue(previous);
+      toast.error(res.message || 'Unable to resolve moderation report.');
+      return;
+    }
+    toast.success(action === 'redact' ? 'Post redacted and removed from public feeds.' : 'Report dismissed.');
+    if (action === 'redact') {
+      fetchPlatformStats(token).then(setPlatformStats);
+    }
   };
+
+  if (isLoading || !isAuthenticated) {
+    return (
+      <main className="page-wrapper">
+        <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center' }}>
+          <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>Loading developer dashboard...</div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page-wrapper">
@@ -110,50 +179,52 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Segmented Role Workspace Toggle */}
-          <div
-            style={{
-              display: 'flex',
-              gap: '0.25rem',
-              backgroundColor: 'var(--bg-subtle)',
-              padding: '0.25rem',
-              borderRadius: 'var(--radius-full)',
-              border: '1px solid var(--border-subtle)'
-            }}
-          >
-            <button
-              onClick={() => setActiveRole('author')}
+          {/* Segmented Role Workspace Toggle (Only available to Platform Administrators) */}
+          {user?.role === 'admin' && (
+            <div
               style={{
-                border: 'none',
-                background: activeRole === 'author' ? 'var(--brand-terracotta)' : 'transparent',
-                color: activeRole === 'author' ? '#ffffff' : 'var(--text-secondary)',
-                fontWeight: activeRole === 'author' ? 700 : 500,
-                padding: '0.45rem 1rem',
+                display: 'flex',
+                gap: '0.25rem',
+                backgroundColor: 'var(--bg-subtle)',
+                padding: '0.25rem',
                 borderRadius: 'var(--radius-full)',
-                fontSize: '0.825rem',
-                cursor: 'pointer',
-                transition: 'all var(--transition-fast)'
+                border: '1px solid var(--border-subtle)'
               }}
             >
-              Author Workspace
-            </button>
-            <button
-              onClick={() => setActiveRole('admin')}
-              style={{
-                border: 'none',
-                background: activeRole === 'admin' ? 'var(--accent-indigo)' : 'transparent',
-                color: activeRole === 'admin' ? '#ffffff' : 'var(--text-secondary)',
-                fontWeight: activeRole === 'admin' ? 700 : 500,
-                padding: '0.45rem 1rem',
-                borderRadius: 'var(--radius-full)',
-                fontSize: '0.825rem',
-                cursor: 'pointer',
-                transition: 'all var(--transition-fast)'
-              }}
-            >
-              Platform Admin Workspace
-            </button>
-          </div>
+              <button
+                onClick={() => setRoleOverride('author')}
+                style={{
+                  border: 'none',
+                  background: activeRole === 'author' ? 'var(--brand-terracotta)' : 'transparent',
+                  color: activeRole === 'author' ? '#ffffff' : 'var(--text-secondary)',
+                  fontWeight: activeRole === 'author' ? 700 : 500,
+                  padding: '0.45rem 1rem',
+                  borderRadius: 'var(--radius-full)',
+                  fontSize: '0.825rem',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)'
+                }}
+              >
+                Author Workspace
+              </button>
+              <button
+                onClick={() => setRoleOverride('admin')}
+                style={{
+                  border: 'none',
+                  background: activeRole === 'admin' ? 'var(--accent-indigo)' : 'transparent',
+                  color: activeRole === 'admin' ? '#ffffff' : 'var(--text-secondary)',
+                  fontWeight: activeRole === 'admin' ? 700 : 500,
+                  padding: '0.45rem 1rem',
+                  borderRadius: 'var(--radius-full)',
+                  fontSize: '0.825rem',
+                  cursor: 'pointer',
+                  transition: 'all var(--transition-fast)'
+                }}
+              >
+                Platform Admin Workspace
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ----------------- 1. AUTHOR WORKSPACE VIEW ----------------- */}
@@ -182,33 +253,33 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Story Views</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {telemetry ? (telemetry.totalViews >= 1000 ? `${(telemetry.totalViews / 1000).toFixed(1)}K` : telemetry.totalViews) : '318.5K'}
+                  {telemetry ? (telemetry.totalViews >= 1000 ? `${(telemetry.totalViews / 1000).toFixed(1)}K` : telemetry.totalViews.toLocaleString()) : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>+24.1% this month</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Across your published spaces</div>
               </div>
 
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Reader Claps</div>
                 <div className="metric-tile-number">
-                  {telemetry ? telemetry.totalClaps.toLocaleString() : '6,890'}
+                  {telemetry ? telemetry.totalClaps.toLocaleString() : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>+18.4% this month</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Cumulative reader appreciation</div>
               </div>
 
               <div className="metric-tile">
                 <div className="metric-tile-title">Active Followers</div>
                 <div className="metric-tile-number">
-                  {telemetry ? telemetry.totalFollowers.toLocaleString() : '1,240'}
+                  {telemetry ? telemetry.totalFollowers.toLocaleString() : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>+84 new readers</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Developers following your work</div>
               </div>
 
               <div className="metric-tile">
                 <div className="metric-tile-title">Avg. Reader Retention</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {telemetry ? `${telemetry.avgRetentionRate}%` : '78.4%'}
+                  {telemetry ? `${telemetry.avgRetentionRate}%` : '—'}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>top 5% of creators</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Estimated read-through score</div>
               </div>
             </div>
 
@@ -217,7 +288,7 @@ export default function DashboardPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                 <h2 className="title-section" style={{ fontSize: '1.15rem', margin: 0 }}>My Published &amp; Pending Pushes</h2>
                 <span className="badge badge-neutral">
-                  {telemetry ? `${telemetry.recentStories.length} entries` : '3 entries'}
+                  {telemetry ? `${telemetry.recentStories.length} ${telemetry.recentStories.length === 1 ? 'entry' : 'entries'}` : 'Loading...'}
                 </span>
               </div>
 
@@ -233,37 +304,48 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(telemetry?.recentStories || []).map(st => (
-                      <tr key={st.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                        <td style={{ padding: '0.85rem 0.5rem', fontWeight: 600 }}>
-                          {st.status === 'published' ? (
-                            <Link href={`/${st.format === 'dev_log' ? 'dev-logs' : st.format === 'tutorial' ? 'tutorials' : 'articles'}/${st.slug}`} style={{ color: 'var(--text-main)' }}>
-                              {st.title}
-                            </Link>
-                          ) : (
-                            <span style={{ color: 'var(--text-secondary)' }}>{st.title}</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <span className={`badge ${st.format.includes('dev') ? 'badge-dev' : st.format.includes('tut') ? 'badge-tutorial' : 'badge-neutral'}`}>
-                            {st.format}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          <span className={`badge ${st.status === 'published' ? 'badge-tutorial' : 'badge-neutral'}`}>
-                            {st.status}
-                          </span>
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem' }}>
-                          {st.viewsCount > 0 ? st.viewsCount.toLocaleString() : '—'}
-                        </td>
-                        <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
-                          <Link href="/studio" className={`btn ${st.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm`} style={{ padding: '0.2rem 0.6rem' }}>
-                            {st.status === 'published' ? 'Edit' : 'Resume'}
+                    {telemetry && telemetry.recentStories.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: '1.25rem 0.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No pushes created yet.{' '}
+                          <Link href="/studio" style={{ color: 'var(--brand-terracotta)', fontWeight: 600 }}>
+                            Open Author Studio &rarr;
                           </Link>
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      (telemetry?.recentStories || []).map(st => (
+                        <tr key={st.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '0.85rem 0.5rem', fontWeight: 600 }}>
+                            {st.status === 'published' ? (
+                              <Link href={`/${st.format === 'dev_log' ? 'dev-logs' : st.format === 'tutorial' ? 'tutorials' : 'articles'}/${st.slug}`} style={{ color: 'var(--text-main)' }}>
+                                {st.title}
+                              </Link>
+                            ) : (
+                              <span style={{ color: 'var(--text-secondary)' }}>{st.title}</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span className={`badge ${st.format.includes('dev') ? 'badge-dev' : st.format.includes('tut') ? 'badge-tutorial' : 'badge-neutral'}`}>
+                              {st.format}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            <span className={`badge ${st.status === 'published' ? 'badge-tutorial' : 'badge-neutral'}`}>
+                              {st.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem' }}>
+                            {st.viewsCount > 0 ? st.viewsCount.toLocaleString() : '—'}
+                          </td>
+                          <td style={{ padding: '0.85rem 0.5rem', textAlign: 'right' }}>
+                            <Link href={`/studio?id=${encodeURIComponent(st.id)}`} className={`btn ${st.status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm`} style={{ padding: '0.2rem 0.6rem' }}>
+                              {st.status === 'published' ? 'Edit' : 'Resume'}
+                            </Link>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -285,7 +367,16 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                  {savedBookmarks.map(story => (
+                  {savedBookmarks.map(story => {
+                    const storyHref =
+                      story.category === 'dev-log'
+                        ? `/dev-logs/${story.slug}`
+                        : story.category === 'tutorial'
+                        ? `/tutorials/${story.slug}`
+                        : story.category === 'confession'
+                        ? '/confessions'
+                        : `/articles/${story.slug}`;
+                    return (
                     <div
                       key={story.id}
                       style={{
@@ -300,7 +391,7 @@ export default function DashboardPage() {
                     >
                       <div>
                         <Link
-                          href={story.category === 'dev-log' ? `/dev-logs/${story.slug}` : `/articles/${story.slug}`}
+                          href={storyHref}
                           style={{ fontWeight: 600, fontSize: '0.925rem', color: 'var(--text-main)', textDecoration: 'none' }}
                         >
                           {story.title}
@@ -312,7 +403,7 @@ export default function DashboardPage() {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                         <Link
-                          href={story.category === 'dev-log' ? `/dev-logs/${story.slug}` : `/articles/${story.slug}`}
+                          href={storyHref}
                           className="btn btn-secondary btn-sm"
                           style={{ padding: '0.25rem 0.65rem', borderRadius: 'var(--radius-full)' }}
                         >
@@ -329,7 +420,8 @@ export default function DashboardPage() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -348,7 +440,7 @@ export default function DashboardPage() {
                 </p>
               </div>
               <span className="badge badge-tutorial" style={{ backgroundColor: 'rgba(99, 102, 241, 0.12)', color: 'var(--accent-indigo)', fontSize: '0.85rem', padding: '0.4rem 0.8rem' }}>
-                System Status: All Nodes Healthy
+                {platformStats ? 'Live Platform Telemetry' : 'Loading Telemetry...'}
               </span>
             </div>
 
@@ -357,7 +449,7 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Registered Users</div>
                 <div className="metric-tile-number" style={{ color: 'var(--accent-indigo)' }}>
-                  {platformStats ? platformStats.totalUsers.toLocaleString() : '0'}
+                  {platformStats ? platformStats.totalUsers.toLocaleString() : '—'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>Active platform members</div>
               </div>
@@ -365,7 +457,7 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Total Published Pushes</div>
                 <div className="metric-tile-number">
-                  {platformStats ? platformStats.totalPublishedPosts.toLocaleString() : '0'}
+                  {platformStats ? platformStats.totalPublishedPosts.toLocaleString() : '—'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--accent-sage)', fontWeight: 600 }}>Across 4 spaces</div>
               </div>
@@ -373,10 +465,14 @@ export default function DashboardPage() {
               <div className="metric-tile">
                 <div className="metric-tile-title">Community Claps &amp; Confessions</div>
                 <div className="metric-tile-number" style={{ color: 'var(--brand-terracotta)' }}>
-                  {platformStats ? `${(platformStats.totalClaps / 1000).toFixed(1)}K` : '0'}
+                  {platformStats
+                    ? platformStats.totalClaps >= 1000
+                      ? `${(platformStats.totalClaps / 1000).toFixed(1)}K`
+                      : platformStats.totalClaps.toLocaleString()
+                    : '—'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {platformStats ? `${platformStats.totalConfessions} anonymous confessions` : '0 confessions'}
+                  {platformStats ? `${platformStats.totalConfessions} anonymous confessions` : '—'}
                 </div>
               </div>
 
@@ -424,14 +520,14 @@ export default function DashboardPage() {
 
                       <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                         <button
-                          onClick={() => handleDismissReport(item.id)}
+                          onClick={() => handleResolveReport(item.id, 'dismiss')}
                           className="btn btn-secondary btn-sm"
                           style={{ borderRadius: 'var(--radius-full)' }}
                         >
                           Approve / Clear
                         </button>
                         <button
-                          onClick={() => handleDismissReport(item.id)}
+                          onClick={() => handleResolveReport(item.id, 'redact')}
                           className="btn btn-ghost btn-sm"
                           style={{ color: 'var(--accent-rose)' }}
                         >
@@ -458,6 +554,23 @@ export default function DashboardPage() {
 
             {/* User Directory & Role Promotion Table */}
             <div className="card" style={{ padding: 'var(--space-6)' }}>
+              {actionError && (
+                <div
+                  role="alert"
+                  style={{
+                    marginBottom: 'var(--space-4)',
+                    padding: 'var(--space-3) var(--space-4)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'rgba(225, 29, 72, 0.1)',
+                    border: '1px solid rgba(225, 29, 72, 0.25)',
+                    color: 'var(--accent-rose)',
+                    fontSize: '0.85rem',
+                    fontWeight: 500
+                  }}
+                >
+                  {actionError}
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                 <div>
                   <h2 className="title-section" style={{ fontSize: '1.15rem', margin: 0 }}>User Directory &amp; Role Assignments</h2>

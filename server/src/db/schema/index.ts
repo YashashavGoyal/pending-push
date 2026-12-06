@@ -8,4 +8,5 @@ export * from './follows.js';
 export * from './comments.js';
 export * from './audit-logs.js';
 export * from './contacts.js';
+export * from './post-reports.js';
 export * from './relations.js';

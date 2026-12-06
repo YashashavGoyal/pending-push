@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 export const contactSchema = z.object({
-  username: z.string().trim().min(2, { message: 'Name must be at least 2 characters' }).optional(),
-  name: z.string().trim().min(2, { message: 'Name must be at least 2 characters' }).optional(),
+  username: z.string().trim().min(2, { message: 'Name must be at least 2 characters' }).max(100, { message: 'Name cannot exceed 100 characters' }).optional(),
+  name: z.string().trim().min(2, { message: 'Name must be at least 2 characters' }).max(100, { message: 'Name cannot exceed 100 characters' }).optional(),
   email: z
     .string({ required_error: 'Email is required' })
     .email({ message: 'Invalid email address' })

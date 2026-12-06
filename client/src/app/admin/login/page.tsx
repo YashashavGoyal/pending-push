@@ -1,14 +1,27 @@
 'use client';
 
-import { useState } from 'react';
-import Link from 'next/link';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { loginUser } from '@/lib/api';
+import PasswordInput from '@/Components/PasswordInput';
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, isAuthenticated, isLoading } = useAuth();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.push('/dashboard');
+    }
+  }, [isLoading, isAuthenticated, router]);
   const [formData, setFormData] = useState({
     username: '',
     password: '',
@@ -35,18 +48,20 @@ export default function AdminLoginPage() {
         role: 'admin'
       });
 
-      if (res.success && res.token) {
+      if (res.success && res.token && res.user) {
         setSuccessMsg(res.message || 'Administrator authenticated! Redirecting to Operations Console...');
         login(res.token, res.user);
 
-        setTimeout(() => {
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
           router.push('/dashboard');
         }, 900);
       } else {
         setErrorMsg(res.message || 'Access denied. Invalid administrator credentials or privileges.');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to security authentication service. Please try again.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setErrorMsg(msg || 'Unable to connect to security authentication service. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -176,16 +191,14 @@ export default function AdminLoginPage() {
               <label htmlFor="password" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
                 Master Access Key / Password
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 required
+                autoComplete="current-password"
                 value={formData.password}
                 onChange={handleChange}
                 placeholder="Enter admin password..."
-                className="form-input"
-                style={{ borderRadius: 'var(--radius-md)' }}
               />
             </div>
 

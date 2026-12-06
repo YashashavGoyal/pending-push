@@ -79,6 +79,31 @@ describe('InteractionService (Claps, Bookmarks, Follows, Comments)', () => {
       expect(result3.userClaps).toBe(50);
       expect(result3.totalClaps).toBe(50);
     });
+
+    it('should toggle relate on and off for confessions (0 <-> 1)', async () => {
+      const confession = await mockPostRepo.create({
+        title: 'Anon Confession',
+        slug: 'anon-confession-toggle',
+        content: 'I force-pushed to main once.',
+        format: 'confession',
+        isAnonymous: true,
+        readingTimeMinutes: 1,
+        authorId: null,
+        published: true,
+      });
+
+      const first = await interactionService.clapPost(confession.id, readerUser.id, 1);
+      expect(first.userClaps).toBe(1);
+      expect(first.totalClaps).toBe(1);
+
+      const second = await interactionService.clapPost(confession.id, readerUser.id, 1);
+      expect(second.userClaps).toBe(0);
+      expect(second.totalClaps).toBe(0);
+
+      const third = await interactionService.clapPost(confession.id, readerUser.id, 1);
+      expect(third.userClaps).toBe(1);
+      expect(third.totalClaps).toBe(1);
+    });
   });
 
   describe('Bookmarks & Saved Stories', () => {
@@ -158,6 +183,46 @@ describe('InteractionService (Claps, Bookmarks, Follows, Comments)', () => {
       expect(tree[0].id).toBe(comment1.id);
       expect(tree[0].replies).toHaveLength(1); // 1 nested reply
       expect(tree[0].replies![0].id).toBe(reply.id);
+    });
+  });
+
+  describe('Confession Relates Cap & Per-User Interaction Hydration', () => {
+    it('should limit confession relates to 1 per user and toggle off on second click', async () => {
+      const confession = await mockPostRepo.create({
+        title: 'Prod migration incident',
+        slug: 'prod-migration-incident',
+        content: 'Ran a migration on prod instead of staging.',
+        format: 'confession',
+        isAnonymous: true,
+        readingTimeMinutes: 2,
+        authorId: authorUser.id,
+        published: true,
+      });
+
+      const first = await interactionService.clapPost(confession.id, readerUser.id, 5);
+      expect(first.userClaps).toBe(1);
+      expect(first.totalClaps).toBe(1);
+
+      // Re-clicking toggles the relate off instead of inflating count
+      const second = await interactionService.clapPost(confession.id, readerUser.id, 1);
+      expect(second.userClaps).toBe(0);
+      expect(second.totalClaps).toBe(0);
+    });
+
+    it('should return batched per-user claps, bookmarks, and follow status', async () => {
+      await interactionService.clapPost(testPost.id, readerUser.id, 3);
+      await interactionService.toggleBookmark(testPost.id, readerUser.id);
+      await interactionService.toggleFollow(readerUser.id, authorUser.id);
+
+      const status = await interactionService.getUserInteractionsStatus(
+        readerUser.id,
+        [testPost.id],
+        authorUser.id
+      );
+
+      expect(status.clapsByPostId[testPost.id]).toBe(3);
+      expect(status.bookmarkedPostIds).toContain(testPost.id);
+      expect(status.followingAuthor).toBe(true);
     });
   });
 });

@@ -15,7 +15,13 @@ export interface ISessionRepository {
   findByTokenHash(tokenHash: string): Promise<UserSession | null>;
   findById(id: string): Promise<UserSession | null>;
   findByUserId(userId: string): Promise<UserSession[]>;
-  rotateToken(sessionId: string, newTokenHash: string, newExpiresAt: Date, ipAddress?: string): Promise<void>;
+  rotateToken(
+    sessionId: string,
+    currentTokenHash: string,
+    newTokenHash: string,
+    newExpiresAt: Date,
+    ipAddress?: string
+  ): Promise<boolean>;
   revokeById(sessionId: string): Promise<boolean>;
   revokeAllForUser(userId: string, exceptSessionId?: string): Promise<number>;
   deleteExpiredSessions(olderThanDays?: number): Promise<number>;

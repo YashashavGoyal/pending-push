@@ -7,10 +7,21 @@ export interface CreateCommentData {
   parentId?: string | null;
 }
 
+export interface UserInteractionsStatus {
+  clapsByPostId: Record<string, number>;
+  bookmarkedPostIds: string[];
+  followingAuthor?: boolean;
+}
+
 export interface IInteractionRepository {
   // Claps
-  clap(postId: string, userId: string, increment?: number): Promise<ClapResult>;
+  clap(postId: string, userId: string, increment?: number, maxClaps?: number, toggle?: boolean): Promise<ClapResult>;
   getUserClaps(postId: string, userId: string): Promise<number>;
+  getUserInteractionsForPosts(
+    userId: string,
+    postIds: string[],
+    authorId?: string
+  ): Promise<UserInteractionsStatus>;
 
   // Bookmarks
   toggleBookmark(postId: string, userId: string): Promise<boolean>;
@@ -26,6 +37,7 @@ export interface IInteractionRepository {
 
   // Comments
   createComment(data: CreateCommentData): Promise<CommentItem>;
+  findCommentById(commentId: string): Promise<CommentItem | null>;
   getCommentsByPostId(postId: string): Promise<CommentItem[]>;
   deleteComment(commentId: string, authorId: string, isAdmin?: boolean): Promise<boolean>;
 }

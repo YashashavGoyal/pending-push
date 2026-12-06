@@ -9,8 +9,8 @@ export class TagController {
   ) {}
 
   public getTags = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '50', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 50));
 
     const result = await this.tagService.getAllTags(limit, query.cursor);
     reply.status(200).send({
@@ -33,8 +33,8 @@ export class TagController {
 
   public getPostsByTag = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const params = request.params as { slug: string };
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '10', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 10));
 
     const tag = await this.tagService.getTagBySlug(params.slug);
     const result = await this.postService.getFeed({

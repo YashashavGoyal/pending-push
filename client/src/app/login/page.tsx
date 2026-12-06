@@ -1,14 +1,42 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { loginUser } from '@/lib/api';
+import { loginUser, requestPasswordReset } from '@/lib/api';
+import { buildAuthHref, describeRedirectTarget, getSafeRedirectPath } from '@/lib/redirect-utils';
+import PasswordInput from '@/Components/PasswordInput';
+import { useToast } from '@/Components/ToastProvider';
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
-  const { login } = useAuth();
+  const searchParams = useSearchParams();
+  const rawNext =
+    searchParams.get('next') || searchParams.get('redirect') || searchParams.get('returnTo');
+  const redirectTarget = getSafeRedirectPath(rawNext, '/dashboard');
+  const targetLabel = describeRedirectTarget(redirectTarget);
+  const registerHref = buildAuthHref('/register', rawNext);
+  const { login, isAuthenticated, isLoading } = useAuth();
+  const { toast } = useToast();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasSubmittedRef = useRef(false);
+  const [showForgotHint, setShowForgotHint] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated && !hasSubmittedRef.current) {
+      router.replace(redirectTarget);
+    }
+  }, [isLoading, isAuthenticated, redirectTarget, router]);
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -34,18 +62,25 @@ export default function LoginPage() {
         role: 'author'
       });
 
-      if (res.success && res.token) {
-        setSuccessMsg(res.message || 'Logged in successfully! Redirecting...');
+      if (res.success && res.token && res.user) {
+        hasSubmittedRef.current = true;
+        setSuccessMsg(
+          rawNext
+            ? `Signed in! Returning you to ${targetLabel}...`
+            : res.message || 'Logged in successfully! Redirecting...'
+        );
         login(res.token, res.user);
 
-        setTimeout(() => {
-          router.push('/dashboard');
-        }, 1000);
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
+          router.replace(redirectTarget);
+        }, 700);
       } else {
         setErrorMsg(res.message || 'Invalid credentials. Please verify your email and password.');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to connect to authentication server. Please try again.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setErrorMsg(msg || 'Unable to connect to authentication server. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -123,6 +158,22 @@ export default function LoginPage() {
 
         {/* Card Form */}
         <div className="card" style={{ padding: 'var(--space-8)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-card)' }}>
+
+          {rawNext && !successMsg && (
+            <div
+              style={{
+                backgroundColor: 'rgba(249, 115, 22, 0.08)',
+                border: '1px solid rgba(249, 115, 22, 0.22)',
+                color: 'var(--text-secondary)',
+                padding: '0.55rem 0.85rem',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '0.8rem',
+                marginBottom: 'var(--space-4)'
+              }}
+            >
+              Sign in to continue back to <strong style={{ color: 'var(--brand-terracotta)' }}>{targetLabel}</strong>.
+            </div>
+          )}
           
           {errorMsg && (
             <div
@@ -181,18 +232,86 @@ export default function LoginPage() {
                 <label htmlFor="password" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                   Password
                 </label>
-                <a href="#" style={{ fontSize: '0.775rem', color: 'var(--brand-terracotta)' }}>Forgot?</a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowForgotHint(prev => !prev);
+                    setForgotEmail(prev => prev || formData.email);
+                    setForgotMessage(null);
+                  }}
+                  style={{
+                    fontSize: '0.775rem',
+                    color: 'var(--brand-terracotta)',
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    cursor: 'pointer',
+                    textDecoration: 'underline'
+                  }}
+                >
+                  Forgot?
+                </button>
               </div>
-              <input
+              {showForgotHint && (
+                <div
+                  style={{
+                    fontSize: '0.8rem',
+                    color: 'var(--text-secondary)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    padding: '0.75rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    marginBottom: '0.65rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <div>Enter your account email to receive a 15-minute password reset link:</div>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <input
+                      type="email"
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      className="form-input"
+                      style={{ flex: 1, padding: '0.35rem 0.65rem', fontSize: '0.825rem' }}
+                    />
+                    <button
+                      type="button"
+                      disabled={forgotLoading || !forgotEmail.includes('@')}
+                      onClick={async () => {
+                        setForgotLoading(true);
+                        const res = await requestPasswordReset(forgotEmail);
+                        setForgotLoading(false);
+                        setForgotMessage(res.message);
+                        if (res.success) {
+                          toast.info(res.message, { title: 'Password reset requested' });
+                        } else {
+                          toast.error(res.message);
+                        }
+                      }}
+                      className="btn btn-secondary btn-sm"
+                      style={{ borderRadius: 'var(--radius-md)', whiteSpace: 'nowrap' }}
+                    >
+                      {forgotLoading ? 'Sending...' : 'Send Link'}
+                    </button>
+                  </div>
+                  {forgotMessage && (
+                    <div style={{ fontSize: '0.775rem', color: 'var(--status-emerald)', fontWeight: 600 }}>
+                      {forgotMessage}
+                    </div>
+                  )}
+                </div>
+              )}
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 required
+                autoComplete="current-password"
                 value={formData.password}
                 onChange={handleChange}
                 placeholder="Enter password..."
-                className="form-input"
-                style={{ borderRadius: 'var(--radius-md)' }}
               />
             </div>
 
@@ -215,7 +334,7 @@ export default function LoginPage() {
 
           <div style={{ textAlign: 'center', marginTop: 'var(--space-6)', paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border-subtle)', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
             Don&apos;t have an account?{' '}
-            <Link href="/register" style={{ color: 'var(--brand-terracotta)', fontWeight: 700 }}>
+            <Link href={registerHref} style={{ color: 'var(--brand-terracotta)', fontWeight: 700 }}>
               Join Pending Push &rarr;
             </Link>
           </div>
@@ -224,5 +343,21 @@ export default function LoginPage() {
 
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="page-wrapper">
+          <div className="container" style={{ padding: 'var(--space-12) 0', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Loading sign-in form...
+          </div>
+        </main>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

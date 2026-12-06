@@ -1,4 +1,4 @@
-import { eq, and, desc, ne, lt, or } from 'drizzle-orm';
+import { eq, and, desc, ne, lt, gt, or, sql } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import { userSessions } from '../../db/schema/index.js';
 import { ISessionRepository, CreateSessionData } from '../interfaces/session.repository.interface.js';
@@ -23,10 +23,16 @@ export class SessionDrizzleRepository implements ISessionRepository {
   }
 
   public async findByTokenHash(tokenHash: string): Promise<UserSession | null> {
+    const hashJsonArray = JSON.stringify([tokenHash]);
     const [session] = await db
       .select()
       .from(userSessions)
-      .where(eq(userSessions.tokenHash, tokenHash))
+      .where(
+        or(
+          eq(userSessions.tokenHash, tokenHash),
+          sql`${userSessions.metadata}->'rotatedHashes' @> ${hashJsonArray}::jsonb`
+        )
+      )
       .limit(1);
 
     return session ? this.mapToDomain(session) : null;
@@ -46,7 +52,13 @@ export class SessionDrizzleRepository implements ISessionRepository {
     const rows = await db
       .select()
       .from(userSessions)
-      .where(and(eq(userSessions.userId, userId), eq(userSessions.isRevoked, false)))
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          eq(userSessions.isRevoked, false),
+          gt(userSessions.expiresAt, new Date())
+        )
+      )
       .orderBy(desc(userSessions.lastActiveAt));
 
     return rows.map((r) => this.mapToDomain(r));
@@ -54,24 +66,36 @@ export class SessionDrizzleRepository implements ISessionRepository {
 
   public async rotateToken(
     sessionId: string,
+    currentTokenHash: string,
     newTokenHash: string,
     newExpiresAt: Date,
     ipAddress?: string
-  ): Promise<void> {
-    const updateValues: Partial<typeof userSessions.$inferInsert> = {
+  ): Promise<boolean> {
+    const rotatedHashPayload = JSON.stringify([currentTokenHash]);
+    const updateValues: Record<string, unknown> = {
       tokenHash: newTokenHash,
       expiresAt: newExpiresAt,
       lastActiveAt: new Date(),
+      metadata: sql`jsonb_set(COALESCE(${userSessions.metadata}, '{}'::jsonb), '{rotatedHashes}', (COALESCE(${userSessions.metadata}->'rotatedHashes', '[]'::jsonb) || ${rotatedHashPayload}::jsonb))`,
     };
 
     if (ipAddress) {
       updateValues.ipAddress = ipAddress;
     }
 
-    await db
+    const updated = await db
       .update(userSessions)
       .set(updateValues)
-      .where(eq(userSessions.id, sessionId));
+      .where(
+        and(
+          eq(userSessions.id, sessionId),
+          eq(userSessions.tokenHash, currentTokenHash),
+          eq(userSessions.isRevoked, false)
+        )
+      )
+      .returning({ id: userSessions.id });
+
+    return updated.length > 0;
   }
 
   public async revokeById(sessionId: string): Promise<boolean> {

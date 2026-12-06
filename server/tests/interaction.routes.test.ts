@@ -94,6 +94,38 @@ describe('Interaction HTTP Endpoints (Claps, Bookmarks, Follows, Comments)', () 
       expect(body.userClaps).toBe(5);
       expect(body.totalClaps).toBe(5);
     });
+
+    it('should toggle relate ON then OFF on a confession post', async () => {
+      const confRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/posts/new',
+        payload: {
+          title: 'Confession Toggle Test',
+          content: 'Deployed hotfix directly via SSH without PR.',
+          format: 'confession',
+        },
+      });
+      expect(confRes.statusCode).toBe(201);
+      const confId = JSON.parse(confRes.body).post.id;
+
+      const relate1 = await app.inject({
+        method: 'POST',
+        url: `/api/v1/posts/${confId}/clap`,
+        headers: { authorization: `Bearer ${readerToken}` },
+        payload: { increment: 1 },
+      });
+      expect(relate1.statusCode).toBe(200);
+      expect(JSON.parse(relate1.body)).toMatchObject({ userClaps: 1, totalClaps: 1 });
+
+      const relate2 = await app.inject({
+        method: 'POST',
+        url: `/api/v1/posts/${confId}/clap`,
+        headers: { authorization: `Bearer ${readerToken}` },
+        payload: { increment: 1 },
+      });
+      expect(relate2.statusCode).toBe(200);
+      expect(JSON.parse(relate2.body)).toMatchObject({ userClaps: 0, totalClaps: 0 });
+    });
   });
 
   describe('POST /api/v1/posts/:id/bookmark & GET /api/v1/bookmarks', () => {
@@ -186,6 +218,78 @@ describe('Interaction HTTP Endpoints (Claps, Bookmarks, Follows, Comments)', () 
       expect(getBody.comments).toHaveLength(1);
       expect(getBody.comments[0].replies).toHaveLength(1);
       expect(getBody.comments[0].replies[0].content).toContain('NextFederationPlugin');
+    });
+  });
+
+  describe('GET /api/v1/interactions/status & Confession 1-Relate Limit', () => {
+    it('should hydrate claps, bookmarks, and follow status across sessions', async () => {
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/posts/${postId}/clap`,
+        headers: { authorization: `Bearer ${readerToken}` },
+        payload: { increment: 2 },
+      });
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/posts/${postId}/bookmark`,
+        headers: { authorization: `Bearer ${readerToken}` },
+      });
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/users/${authorId}/follow`,
+        headers: { authorization: `Bearer ${readerToken}` },
+      });
+
+      const statusRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/interactions/status?postIds=${postId}&authorId=${authorId}`,
+        headers: { authorization: `Bearer ${readerToken}` },
+      });
+
+      expect(statusRes.statusCode).toBe(200);
+      const body = JSON.parse(statusRes.body);
+      expect(body.clapsByPostId[postId]).toBe(2);
+      expect(body.bookmarkedPostIds).toContain(postId);
+      expect(body.followingAuthor).toBe(true);
+    });
+
+    it('should hydrate confession relates and toggle relate off cleanly across requests', async () => {
+      const confRes = await app.inject({
+        method: 'POST',
+        url: '/api/v1/posts/new',
+        headers: { authorization: `Bearer ${authorToken}` },
+        payload: {
+          title: 'Anonymous outage confession',
+          content: '## What happened\n\nDropped the staging DB cache.',
+          format: 'confession',
+        },
+      });
+      const confId = JSON.parse(confRes.body).post.id;
+
+      const r1 = await app.inject({
+        method: 'POST',
+        url: `/api/v1/posts/${confId}/clap`,
+        headers: { authorization: `Bearer ${readerToken}` },
+        payload: { increment: 5 },
+      });
+      expect(JSON.parse(r1.body).userClaps).toBe(1);
+      expect(JSON.parse(r1.body).totalClaps).toBe(1);
+
+      const s1 = await app.inject({
+        method: 'GET',
+        url: `/api/v1/interactions/status?postIds=${confId}`,
+        headers: { authorization: `Bearer ${readerToken}` },
+      });
+      expect(JSON.parse(s1.body).clapsByPostId[confId]).toBe(1);
+
+      const r2 = await app.inject({
+        method: 'POST',
+        url: `/api/v1/posts/${confId}/clap`,
+        headers: { authorization: `Bearer ${readerToken}` },
+        payload: { increment: 1 },
+      });
+      expect(JSON.parse(r2.body).userClaps).toBe(0);
+      expect(JSON.parse(r2.body).totalClaps).toBe(0);
     });
   });
 });

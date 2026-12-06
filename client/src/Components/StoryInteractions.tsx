@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { clapPost, toggleBookmark } from '@/lib/api';
+import React, { useState, useEffect, useRef } from 'react';
+import { clapPost, toggleBookmark, fetchInteractionStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { useToast } from './ToastProvider';
+import ReportButton from './ReportButton';
+import { buildAuthHref, getCurrentRelativeUrl } from '@/lib/redirect-utils';
 
 interface StoryInteractionsProps {
   postId: string;
@@ -16,64 +19,173 @@ interface StoryInteractionsProps {
 export default function StoryInteractions({
   postId,
   initialRelates,
-  slug,
-  title,
   showShare = true,
   layout = 'bar',
 }: StoryInteractionsProps) {
-  const { token, isAuthenticated } = useAuth();
+  const { user, token, isAuthenticated } = useAuth();
+  const { toast } = useToast();
+  const hydrationKey = `${user?.id || 'guest'}:${postId}`;
 
-  const [relates, setRelates] = useState(initialRelates);
-  const [userClaps, setUserClaps] = useState(0);
-  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [interactionState, setInteractionState] = useState<{
+    key: string;
+    userClaps: number;
+    bookmarked: boolean;
+  }>({
+    key: hydrationKey,
+    userClaps: 0,
+    bookmarked: false,
+  });
+
+  const activeUserClaps = interactionState.key === hydrationKey ? interactionState.userClaps : 0;
+  const activeBookmarked = interactionState.key === hydrationKey ? interactionState.bookmarked : false;
+
+  const [relatesState, setRelatesState] = useState<{ postId: string; count: number }>({
+    postId,
+    count: initialRelates,
+  });
+  const relates = relatesState.postId === postId ? relatesState.count : initialRelates;
+
   const [burstCount, setBurstCount] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [errorState, setErrorState] = useState<{ postId: string; message: string | null }>({
+    postId,
+    message: null,
+  });
+  const actionError = errorState.postId === postId ? errorState.message : null;
+  const setActionError = (message: string | null) => setErrorState({ postId, message });
 
-  // Load initial local bookmark & clap states
+  const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const storedClaps = parseInt(localStorage.getItem(`claps_${postId}`) || '0', 10);
-      setUserClaps(storedClaps);
+    return () => {
+      if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
-      const bookmarks: string[] = JSON.parse(localStorage.getItem('my_bookmarks') || '[]');
-      if (bookmarks.includes(postId) || (slug && bookmarks.includes(slug))) {
-        setIsBookmarked(true);
-      }
-    }
-  }, [postId, slug]);
+  useEffect(() => {
+    if (!isAuthenticated || !token) return;
+    let active = true;
+    fetchInteractionStatus([postId], undefined, token).then((status) => {
+      if (!active || !status) return;
+      setInteractionState({
+        key: hydrationKey,
+        userClaps: status.clapsByPostId[postId] || 0,
+        bookmarked: status.bookmarkedPostIds.includes(postId),
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, token, postId, hydrationKey]);
+
+  const userClaps = activeUserClaps;
+  const isBookmarked = activeBookmarked;
 
   // Handle clapping
   const handleClap = async () => {
-    if (userClaps >= 50) return; // Medium-style max 50 claps cap
+    if (!isAuthenticated) {
+      toast.warning('Sign in to clap for this story and keep your claps saved.', {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl()),
+        },
+      });
+      return;
+    }
+    if (userClaps >= 50) return;
 
-    // Optimistic UI updates
+    setActionError(null);
+    const prevUserClaps = userClaps;
+    const prevRelates = relates;
     const nextUserClaps = userClaps + 1;
-    setUserClaps(nextUserClaps);
-    setRelates(prev => prev + 1);
 
-    // Burst visual animation indicator
+    setInteractionState({
+      key: hydrationKey,
+      userClaps: nextUserClaps,
+      bookmarked: activeBookmarked,
+    });
+    setRelatesState({ postId, count: prevRelates + 1 });
     setBurstCount(nextUserClaps);
-    setTimeout(() => setBurstCount(null), 1200);
+    if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+    burstTimerRef.current = setTimeout(() => setBurstCount(null), 1200);
 
-    await clapPost(postId, 1, token);
+    const res = await clapPost(postId, 1, token);
+    if (res.success) {
+      const serverUserClaps = res.userClaps ?? nextUserClaps;
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: serverUserClaps,
+        bookmarked: prev.key === hydrationKey ? prev.bookmarked : activeBookmarked,
+      }));
+      if (typeof res.totalClaps === 'number') {
+        setRelatesState({ postId, count: res.totalClaps });
+      }
+    } else {
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: prevUserClaps,
+        bookmarked: prev.key === hydrationKey ? prev.bookmarked : activeBookmarked,
+      }));
+      setRelatesState({ postId, count: prevRelates });
+      const errMsg = res.message || 'Unable to save clap.';
+      setActionError(errMsg);
+      toast.error(errMsg);
+    }
   };
 
   // Handle bookmarking
   const handleBookmark = async () => {
-    const nextState = !isBookmarked;
-    setIsBookmarked(nextState);
-    await toggleBookmark(postId, token);
+    if (!isAuthenticated) {
+      toast.warning('Sign in to bookmark stories into your reading list.', {
+        title: 'Sign in required',
+        action: {
+          label: 'Sign in →',
+          href: buildAuthHref('/login', getCurrentRelativeUrl()),
+        },
+      });
+      return;
+    }
+
+    setActionError(null);
+    const prevState = isBookmarked;
+    setInteractionState((prev) => ({
+      key: hydrationKey,
+      userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
+      bookmarked: !prevState,
+    }));
+
+    const res = await toggleBookmark(postId, token);
+    if (res.success) {
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
+        bookmarked: res.bookmarked,
+      }));
+      toast.success(res.bookmarked ? 'Saved to your reading list.' : 'Removed from your reading list.');
+    } else {
+      setInteractionState((prev) => ({
+        key: hydrationKey,
+        userClaps: prev.key === hydrationKey ? prev.userClaps : activeUserClaps,
+        bookmarked: prevState,
+      }));
+      const errMsg = res.message || 'Unable to update bookmark.';
+      setActionError(errMsg);
+      toast.error(errMsg);
+    }
   };
 
   // Handle share / copy link
-  const handleShare = () => {
-    if (typeof window !== 'undefined') {
-      const url = window.location.href;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(url);
+  const handleShare = async () => {
+    if (typeof window !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
         setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2000);
-      }
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedLink(false), 2000);
+      } catch {}
     }
   };
 
@@ -206,7 +318,14 @@ export default function StoryInteractions({
           </button>
         )}
 
+        {layout === 'bar' && <ReportButton postId={postId} />}
+
       </div>
+      {actionError && (
+        <span style={{ fontSize: '0.775rem', color: 'var(--accent-rose)', fontWeight: 600 }}>
+          {actionError}
+        </span>
+      )}
     </div>
   );
 }

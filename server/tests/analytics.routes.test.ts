@@ -168,7 +168,7 @@ describe('Analytics & Admin HTTP Endpoints', () => {
     it('should update role of a target user', async () => {
       const res = await app.inject({
         method: 'PATCH',
-        url: '/api/v1/admin/users/user-1/role',
+        url: '/api/v1/admin/users/00000000-0000-4000-8000-000000000002/role',
         headers: { authorization: `Bearer ${adminToken}` },
         payload: { role: 'admin' },
       });
@@ -182,7 +182,7 @@ describe('Analytics & Admin HTTP Endpoints', () => {
     it('should reject invalid role with 422', async () => {
       const res = await app.inject({
         method: 'PATCH',
-        url: '/api/v1/admin/users/user-1/role',
+        url: '/api/v1/admin/users/00000000-0000-4000-8000-000000000002/role',
         headers: { authorization: `Bearer ${adminToken}` },
         payload: { role: 'superadmin' },
       });

@@ -1,5 +1,8 @@
 import Link from 'next/link';
 import { fetchSpaceFeed } from '@/lib/api';
+import FilteredSpaceStream from '@/Components/FilteredSpaceStream';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Dev Logs — Pending Push',
@@ -9,7 +12,7 @@ export const metadata = {
 export default async function DevLogsPage() {
   const devLogs = await fetchSpaceFeed('dev-logs');
   const spotlight = devLogs.length > 0 ? devLogs[0] : null;
-  const listLogs = devLogs.length > 1 ? devLogs.slice(1) : devLogs;
+  const listLogs = devLogs.slice(1);
 
   return (
     <main className="page-wrapper">
@@ -30,7 +33,7 @@ export default async function DevLogsPage() {
 
           <div className="space-actions">
             <Link
-              href="/studio"
+              href="/studio?space=dev-logs"
               className="btn btn-primary btn-sm"
               style={{ borderRadius: 'var(--radius-full)' }}
             >
@@ -123,7 +126,6 @@ export default async function DevLogsPage() {
 
                 <div className="story-meta-row" style={{ fontSize: '0.8rem' }}>
                   <Link href={`/profile/${spotlight.author.username}`} className="story-author-chip">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       className="story-author-avatar"
                       src={spotlight.author.avatar}
@@ -158,82 +160,12 @@ export default async function DevLogsPage() {
             <div className="blog-layout">
 
               {/* LEFT COLUMN: DEV LOGS STREAM */}
-              <div>
-
-                {/* Filter Pills */}
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 'var(--space-2)',
-                    marginBottom: 'var(--space-6)',
-                    flexWrap: 'wrap',
-                    alignItems: 'center'
-                  }}
-                >
-                  <button
-                    className="topic-chip"
-                    style={{
-                      backgroundColor: 'var(--brand-terracotta-subtle)',
-                      color: 'var(--brand-terracotta)',
-                      borderColor: 'var(--brand-terracotta)',
-                      fontWeight: 700
-                    }}
-                  >
-                    All Logs ({devLogs.length})
-                  </button>
-                  <button className="topic-chip">Fastify 5.x</button>
-                  <button className="topic-chip">Next.js 15</button>
-                  <button className="topic-chip">Rust &amp; WASM</button>
-                  <button className="topic-chip">TypeScript</button>
-                  <button className="topic-chip">Benchmarks</button>
-                </div>
-
-                <div className="feed-stream">
-                  {listLogs.map((log) => (
-                    <article key={log.id} className="story-card">
-                      <div>
-                        <div className="story-kicker" style={{ color: 'var(--brand-terracotta)' }}>
-                          {log.tags.length > 0 ? log.tags.join(' • ') : log.category}
-                        </div>
-                        <h3 className="story-title">
-                          <Link href={`/dev-logs/${log.slug}`}>
-                            {log.title}
-                          </Link>
-                        </h3>
-                        <p className="story-excerpt">
-                          {log.summary}
-                        </p>
-                        <div className="story-meta-row">
-                          <Link href={`/profile/${log.author.username}`} className="story-author-chip">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              className="story-author-avatar"
-                              src={log.author.avatar}
-                              alt={log.author.name}
-                            />
-                            <span>{log.author.name}</span>
-                          </Link>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                            <span>{log.readTime}</span>
-                            <span>•</span>
-                            <span style={{ color: 'var(--accent-sage)', fontWeight: 600 }}>
-                              {log.relates} relates
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      {log.thumbnail && (
-                        <div className="story-thumbnail">
-                          <span style={{ fontWeight: 700, color: 'var(--brand-terracotta)' }}>{log.thumbnail.kicker}</span>
-                          <span style={{ fontSize: '0.7rem', margin: '4px 0' }}>{log.thumbnail.subtext}</span>
-                          <span>{log.thumbnail.badge}</span>
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                </div>
-
-              </div>
+              <FilteredSpaceStream
+                posts={listLogs}
+                basePath="/dev-logs"
+                allLabel="All Logs"
+                accentColor="var(--brand-terracotta)"
+              />
 
               {/* RIGHT COLUMN: SIDEBAR */}
               <aside className="blog-sidebar">

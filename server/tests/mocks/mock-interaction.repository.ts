@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { IInteractionRepository, CreateCommentData } from '../../src/repositories/interfaces/interaction.repository.interface.js';
+import { IInteractionRepository, CreateCommentData, UserInteractionsStatus } from '../../src/repositories/interfaces/interaction.repository.interface.js';
 import {
   ClapResult,
   CommentItem,
@@ -19,16 +19,37 @@ export class MockInteractionRepository implements IInteractionRepository {
   public postsMap: Map<string, PostWithAuthor> = new Map();
   public usersMap: Map<string, UserPublicProfile> = new Map();
 
-  public async clap(postId: string, userId: string, increment = 1): Promise<ClapResult> {
+  public async clap(
+    postId: string,
+    userId: string,
+    increment = 1,
+    maxClaps = 50,
+    toggle = false
+  ): Promise<ClapResult> {
+    const cap = Math.max(1, Math.min(maxClaps, 50));
     const key = `${postId}:${userId}`;
     const current = this.claps.get(key) || 0;
-    const add = Math.max(1, Math.min(increment, 50));
-    const newCount = Math.min(50, current + add);
-    const addedActual = newCount - current;
 
-    this.claps.set(key, newCount);
+    let newCount: number;
+    let addedActual: number;
+    if (toggle) {
+      if (current >= 1) {
+        this.claps.delete(key);
+        newCount = 0;
+        addedActual = -current;
+      } else {
+        this.claps.set(key, 1);
+        newCount = 1;
+        addedActual = 1 - current;
+      }
+    } else {
+      const add = Math.max(1, Math.min(increment, cap));
+      newCount = Math.min(cap, current + add);
+      addedActual = newCount - current;
+      this.claps.set(key, newCount);
+    }
 
-    const total = (this.postClapSums.get(postId) || 0) + addedActual;
+    const total = Math.max(0, (this.postClapSums.get(postId) || 0) + addedActual);
     this.postClapSums.set(postId, total);
 
     return {
@@ -39,6 +60,29 @@ export class MockInteractionRepository implements IInteractionRepository {
 
   public async getUserClaps(postId: string, userId: string): Promise<number> {
     return this.claps.get(`${postId}:${userId}`) || 0;
+  }
+
+  public async getUserInteractionsForPosts(
+    userId: string,
+    postIds: string[],
+    authorId?: string
+  ): Promise<UserInteractionsStatus> {
+    const clapsByPostId: Record<string, number> = {};
+    const bookmarkedPostIds: string[] = [];
+
+    for (const postId of postIds) {
+      const count = this.claps.get(`${postId}:${userId}`);
+      if (count) clapsByPostId[postId] = count;
+      if (this.bookmarks.has(`${userId}:${postId}`)) {
+        bookmarkedPostIds.push(postId);
+      }
+    }
+
+    return {
+      clapsByPostId,
+      bookmarkedPostIds,
+      ...(authorId ? { followingAuthor: this.follows.has(`${userId}:${authorId}`) } : {}),
+    };
   }
 
   public async toggleBookmark(postId: string, userId: string): Promise<boolean> {
@@ -145,6 +189,10 @@ export class MockInteractionRepository implements IInteractionRepository {
     return comment;
   }
 
+  public async findCommentById(commentId: string): Promise<CommentItem | null> {
+    return this.comments.get(commentId) || null;
+  }
+
   public async getCommentsByPostId(postId: string): Promise<CommentItem[]> {
     const postComments = Array.from(this.comments.values()).filter((c) => c.postId === postId);
     const commentMap = new Map<string, CommentItem>();
@@ -155,10 +203,10 @@ export class MockInteractionRepository implements IInteractionRepository {
     }
 
     for (const item of commentMap.values()) {
-      if (item.parentId && commentMap.has(item.parentId)) {
-        commentMap.get(item.parentId)!.replies!.push(item);
-      } else {
+      if (!item.parentId) {
         roots.push(item);
+      } else if (commentMap.has(item.parentId)) {
+        commentMap.get(item.parentId)!.replies!.push(item);
       }
     }
 

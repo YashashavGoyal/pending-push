@@ -1,7 +1,7 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { AuthService } from '../services/auth.service.js';
 import { UnauthorizedError } from '../errors/app-error.js';
-import { RegisterInput, LoginInput } from '../validators/auth.validator.js';
+import { RegisterInput, LoginInput, ForgotPasswordInput, ResetPasswordInput } from '../validators/auth.validator.js';
 import { parseClientDeviceInfo } from '../utils/device-parser.js';
 import { config } from '../config/env.js';
 
@@ -34,7 +34,7 @@ export class AuthController {
 
     reply.status(200).send({
       success: true,
-      message: 'Login Successfull',
+      message: 'Login Successful',
       token: result.accessToken, // backward compatibility
       accessToken: result.accessToken,
       userId: result.userId,
@@ -81,7 +81,7 @@ export class AuthController {
     const user = await this.authService.getUserProfile(userId);
     reply.status(200).send({
       success: true,
-      message: 'User Data Fetched Succesfully',
+      message: 'User Data Fetched Successfully',
       user,
     });
   };
@@ -133,6 +133,28 @@ export class AuthController {
     });
   };
 
+  public forgotPassword = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const body = request.body as ForgotPasswordInput;
+    await this.authService.requestPasswordReset(body.email);
+
+    reply.status(200).send({
+      success: true,
+      message: 'If an account matches that email, a password reset link has been sent.',
+    });
+  };
+
+  public resetPassword = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const body = request.body as ResetPasswordInput;
+    const clientInfo = parseClientDeviceInfo(request);
+    await this.authService.resetPassword(body.token, body.password, clientInfo);
+    this.clearRefreshCookie(reply);
+
+    reply.status(200).send({
+      success: true,
+      message: 'Password reset successful. Please sign in with your new password.',
+    });
+  };
+
   private setRefreshCookie(reply: FastifyReply, refreshToken: string): void {
     reply.setCookie('refreshToken', refreshToken, {
       path: '/',
@@ -156,6 +178,7 @@ export class AuthController {
         if (unsigned.valid && unsigned.value) {
           return unsigned.value;
         }
+        return undefined;
       }
       return rawCookie;
     }

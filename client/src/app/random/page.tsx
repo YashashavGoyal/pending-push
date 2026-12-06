@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { fetchRandomPost } from '@/lib/api';
 import { Post } from '@/lib/types';
 import StoryInteractions from '@/Components/StoryInteractions';
+import MarkdownRenderer from '@/Components/MarkdownRenderer';
 
 export default function RandomPage() {
   const [currentStory, setCurrentStory] = useState<Post | null>(null);
@@ -92,7 +93,6 @@ export default function RandomPage() {
               </h1>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginTop: 'var(--space-3)', fontSize: '0.825rem', color: 'var(--text-muted)' }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   style={{ width: '1.75rem', height: '1.75rem', borderRadius: 'var(--radius-full)', objectFit: 'cover' }}
                   src={currentStory.author.avatar}
@@ -106,27 +106,11 @@ export default function RandomPage() {
               </div>
             </header>
 
-            <div className="prose" style={{ fontSize: '1.1rem', lineHeight: 1.8 }}>
+            <div style={{ fontSize: '1.1rem', lineHeight: 1.8 }}>
               {currentStory.content ? (
-                currentStory.content.split('\n\n').map((paragraph, idx) => {
-                  const trimmed = paragraph.trim();
-                  if (trimmed.startsWith('## ')) {
-                    return <h2 key={idx}>{trimmed.replace('## ', '')}</h2>;
-                  }
-                  if (trimmed.startsWith('> ')) {
-                    return <blockquote key={idx}>{trimmed.replace('> ', '')}</blockquote>;
-                  }
-                  if (trimmed.startsWith('```')) {
-                    return (
-                      <pre key={idx} className="code-pre" style={{ margin: 'var(--space-4) 0' }}>
-                        <code>{trimmed.replace(/```[a-z]*\n?/g, '')}</code>
-                      </pre>
-                    );
-                  }
-                  return <p key={idx}>{trimmed}</p>;
-                })
+                <MarkdownRenderer content={currentStory.content} headingIdMode="slug" />
               ) : (
-                <p>{currentStory.summary}</p>
+                <p className="prose">{currentStory.summary}</p>
               )}
             </div>
 
@@ -145,6 +129,7 @@ export default function RandomPage() {
               }}
             >
               <StoryInteractions
+                key={currentStory.id}
                 postId={currentStory.id}
                 slug={currentStory.slug}
                 title={currentStory.title}

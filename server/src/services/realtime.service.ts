@@ -26,7 +26,7 @@ export interface RealtimePublicConfig {
 
 export class RealtimeService {
   private serverClient: OmniSocketClient | null = null;
-  private isConnecting = false;
+  private connectPromise: Promise<void> | null = null;
   private readonly baseUrl: string;
   private readonly appId: string;
   private readonly apiKey: string;
@@ -86,8 +86,8 @@ export class RealtimeService {
       userId,
       ttlSeconds,
       grants: {
-        allowedRooms: options?.allowedRooms || ['*'],
-        canPublish: options?.canPublish ?? true,
+        allowedRooms: options?.allowedRooms || [`user:${userId}`],
+        canPublish: options?.canPublish ?? false,
       },
       metadata: {
         username: options?.username,
@@ -169,15 +169,18 @@ export class RealtimeService {
       });
     }
 
-    if (!this.serverClient.isConnected() && !this.isConnecting) {
-      this.isConnecting = true;
-      try {
-        await this.serverClient.connect();
-      } catch {
-        // Will retry on next broadcast attempt
-      } finally {
-        this.isConnecting = false;
+    if (!this.serverClient.isConnected()) {
+      if (!this.connectPromise) {
+        this.connectPromise = this.serverClient
+          .connect()
+          .catch(() => {
+            // Will retry on next broadcast attempt
+          })
+          .finally(() => {
+            this.connectPromise = null;
+          });
       }
+      await this.connectPromise;
     }
 
     return this.serverClient.isConnected() ? this.serverClient : null;

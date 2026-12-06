@@ -1,5 +1,8 @@
 import Link from 'next/link';
 import { fetchSpaceFeed } from '@/lib/api';
+import FilteredSpaceStream from '@/Components/FilteredSpaceStream';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Articles — Pending Push',
@@ -9,7 +12,7 @@ export const metadata = {
 export default async function ArticlesPage() {
   const articles = await fetchSpaceFeed('articles');
   const featured = articles.length > 0 ? articles[0] : null;
-  const listArticles = articles.length > 1 ? articles.slice(1) : articles;
+  const listArticles = articles.slice(1);
 
   return (
     <main className="page-wrapper">
@@ -29,7 +32,7 @@ export default async function ArticlesPage() {
           </div>
 
           <div className="space-actions">
-            <Link href="/studio" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
+            <Link href="/studio?space=articles" className="btn btn-primary btn-sm" style={{ borderRadius: 'var(--radius-full)' }}>
               <span className="icon icon-sm">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                   <line x1="12" y1="5" x2="12" y2="19" />
@@ -75,7 +78,6 @@ export default async function ArticlesPage() {
 
                 <div className="story-meta-row">
                   <Link href={`/profile/${featured.author.username}`} className="story-author-chip">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img className="story-author-avatar" src={featured.author.avatar} alt={featured.author.name} />
                     <span>{featured.author.name} ({featured.author.role})</span>
                   </Link>
@@ -92,49 +94,11 @@ export default async function ArticlesPage() {
             <div className="blog-layout">
 
               {/* LEFT: ESSAYS STREAM */}
-              <div>
-                <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-6)', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button className="topic-chip" style={{ backgroundColor: 'var(--brand-terracotta-subtle)', color: 'var(--brand-terracotta)', borderColor: 'var(--brand-terracotta)', fontWeight: 700 }}>
-                    All Essays ({articles.length})
-                  </button>
-                  <button className="topic-chip">Productivity &amp; Focus</button>
-                  <button className="topic-chip">Systems &amp; Architecture</button>
-                  <button className="topic-chip">Culture &amp; Leadership</button>
-                </div>
-
-                <div className="feed-stream">
-                  {listArticles.map((article) => (
-                    <article key={article.id} className="story-card">
-                      <div>
-                        <div className="story-kicker">{article.tags.length > 0 ? article.tags.join(' • ') : article.category}</div>
-                        <h3 className="story-title">
-                          <Link href={`/articles/${article.slug}`}>{article.title}</Link>
-                        </h3>
-                        <p className="story-excerpt">{article.summary}</p>
-                        <div className="story-meta-row">
-                          <Link href={`/profile/${article.author.username}`} className="story-author-chip">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img className="story-author-avatar" src={article.author.avatar} alt={article.author.name} />
-                            <span>{article.author.name}</span>
-                          </Link>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                            <span>{article.readTime}</span>
-                            <span>•</span>
-                            <span>{article.relates} relates</span>
-                          </div>
-                        </div>
-                      </div>
-                      {article.thumbnail && (
-                        <div className="story-thumbnail">
-                          <span style={{ fontWeight: 700, color: 'var(--brand-terracotta)' }}>{article.thumbnail.kicker}</span>
-                          <span style={{ fontSize: '0.7rem', margin: '4px 0' }}>{article.thumbnail.subtext}</span>
-                          <span>{article.thumbnail.badge}</span>
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              </div>
+              <FilteredSpaceStream
+                posts={listArticles}
+                basePath="/articles"
+                allLabel="All Essays"
+              />
 
               {/* RIGHT: CURATED SIDEBAR */}
               <aside className="blog-sidebar">

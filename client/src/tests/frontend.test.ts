@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePost, normalizeTutorial, normalizeConfession } from '../lib/api.ts';
+import { normalizePost, normalizeTutorial, normalizeConfession, normalizeComment, authorizedFetch } from '../lib/api.ts';
+import { parseMarkdownBlocks, isSafeHref } from '../lib/markdown-utils.ts';
+import { getSafeRedirectPath, buildAuthHref, describeRedirectTarget } from '../lib/redirect-utils.ts';
 
 // ----------------------------------------------------
 // 1. DATA NORMALIZATION (DB -> CLIENT)
@@ -360,4 +362,178 @@ test('Dynamic Readers: Content blocks parse headers, quotes, and code blocks cor
 
   assert.equal(blocks[2].startsWith('```'), true);
   assert.equal(blocks[3], 'Standard paragraph content.');
+});
+
+// ----------------------------------------------------
+// 10. COMMENT NORMALIZATION & SHARED MARKDOWN TOKENIZER
+// ----------------------------------------------------
+test('Comments: normalizeComment maps nested author fields and recursive replies', () => {
+  const rawComment = {
+    id: 'cmt-1',
+    postId: 'post-1',
+    authorId: 'u-1',
+    content: 'Root reply check',
+    parentId: null,
+    createdAt: '2026-11-20T12:00:00.000Z',
+    author: {
+      id: 'u-1',
+      name: 'Grace Hopper',
+      username: 'ghopper',
+      avatarUrl: 'https://example.com/grace.jpg',
+    },
+    replies: [
+      {
+        id: 'cmt-2',
+        postId: 'post-1',
+        authorId: 'u-2',
+        content: 'Nested child reply',
+        parentId: 'cmt-1',
+        createdAt: '2026-11-20T12:05:00.000Z',
+        author: {
+          name: 'Ada Lovelace',
+          username: 'ada',
+        },
+      },
+    ],
+  };
+
+  const normalized = normalizeComment(rawComment);
+  assert.equal(normalized.authorName, 'Grace Hopper');
+  assert.equal(normalized.authorUsername, 'ghopper');
+  assert.equal(normalized.authorAvatar, 'https://example.com/grace.jpg');
+  assert.equal(normalized.replies?.length, 1);
+  assert.equal(normalized.replies?.[0].authorName, 'Ada Lovelace');
+  assert.equal(normalized.replies?.[0].parentId, 'cmt-1');
+});
+
+test('Markdown Utils: parseMarkdownBlocks handles CRLF, single-line fences, lists, and heading splits', () => {
+  const md = [
+    '## Overview\r\nImmediate body line right below heading.\r\n',
+    '```ts const x = 42;```',
+    '- First item\r\n- Second item\r\n',
+    '1. Step one\r\n2. Step two',
+  ].join('\r\n\r\n');
+
+  const blocks = parseMarkdownBlocks(md);
+  assert.equal(blocks[0].type, 'heading');
+  assert.equal(blocks[1].type, 'paragraph');
+  if (blocks[1].type === 'paragraph') {
+    assert.equal(blocks[1].text, 'Immediate body line right below heading.');
+  }
+  assert.equal(blocks[2].type, 'code');
+  if (blocks[2].type === 'code') {
+    assert.equal(blocks[2].lang, 'ts');
+    assert.equal(blocks[2].content, 'const x = 42;');
+  }
+  assert.equal(blocks[3].type, 'list');
+  if (blocks[3].type === 'list') {
+    assert.equal(blocks[3].ordered, false);
+    assert.deepEqual(blocks[3].items, ['First item', 'Second item']);
+  }
+  assert.equal(blocks[4].type, 'list');
+  if (blocks[4].type === 'list') {
+    assert.equal(blocks[4].ordered, true);
+    assert.deepEqual(blocks[4].items, ['Step one', 'Step two']);
+  }
+});
+
+test('Markdown Utils: isSafeHref blocks javascript/data URIs and permits safe protocols', () => {
+  assert.equal(isSafeHref('https://example.com/docs'), true);
+  assert.equal(isSafeHref('http://localhost:3000/test'), true);
+  assert.equal(isSafeHref('/articles/my-post'), true);
+  assert.equal(isSafeHref('#section-1'), true);
+  assert.equal(isSafeHref('mailto:dev@example.com'), true);
+  assert.equal(isSafeHref('javascript:alert(1)'), false);
+  assert.equal(isSafeHref('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeHref('vbscript:msgbox(1)'), false);
+});
+
+test('Normalizers: normalizeConfession extracts markdown object body and normalizeTutorial ignores code fence comments', () => {
+  const conf = normalizeConfession({
+    id: 'cf-obj-1',
+    title: 'Production Incident',
+    content: { body: '## Lesson\n\nAlways verify target env before running migrations.' },
+    metadata: { confessionCategory: 'incidents', alias: 'Night Owl' },
+    clapsCount: 12,
+  });
+
+  assert.equal(conf.title, 'Production Incident');
+  assert.equal(conf.alias, 'Night Owl');
+  assert.equal(conf.message, '## Lesson\n\nAlways verify target env before running migrations.');
+
+  const tut = normalizeTutorial({
+    id: 'tut-fence-1',
+    title: 'API Setup',
+    content: '## Step 1: Init\n\n```bash\n## not a tutorial step heading\necho hi\n```\n\n## Step 2: Run',
+    metadata: { level: 'Beginner', duration: '10 mins' },
+  });
+
+  assert.equal(tut.totalSteps, 2);
+  assert.equal(tut.level, 'Beginner');
+  assert.equal(tut.status, 'saved');
+});
+
+test('Redirect Utils: validates internal targets, blocks open redirects and auth loops', () => {
+  assert.equal(getSafeRedirectPath('/confessions#confession-42'), '/confessions#confession-42');
+  assert.equal(getSafeRedirectPath('/studio?space=confessions'), '/studio?space=confessions');
+  assert.equal(getSafeRedirectPath('/'), '/');
+
+  // Open redirects & malformed inputs fall back safely
+  assert.equal(getSafeRedirectPath('https://evil.com/phish'), '/dashboard');
+  assert.equal(getSafeRedirectPath('//evil.com'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/\\evil.com'), '/dashboard');
+  assert.equal(getSafeRedirectPath(null), '/dashboard');
+
+  // Auth pages cannot loop back onto themselves
+  assert.equal(getSafeRedirectPath('/login'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/register?next=/foo'), '/dashboard');
+  assert.equal(getSafeRedirectPath('/admin/login'), '/dashboard');
+
+  // Auth href preservation
+  assert.equal(
+    buildAuthHref('/login', '/articles/my-story#discussion'),
+    '/login?next=%2Farticles%2Fmy-story%23discussion'
+  );
+  assert.equal(buildAuthHref('/register', '/confessions'), '/register?next=%2Fconfessions');
+  assert.equal(buildAuthHref('/login', 'https://evil.com'), '/login');
+  assert.equal(buildAuthHref('/login', '/login'), '/login');
+
+  // Friendly labels hide raw UUID anchors and query parameters
+  assert.equal(
+    describeRedirectTarget('/confessions#confession-087a3ccf-bc4b-41e6-bac9-3d35f4141707'),
+    'the Confessions space'
+  );
+  assert.equal(describeRedirectTarget('/articles/zero-copy#discussion'), 'the article you were reading');
+  assert.equal(describeRedirectTarget('/studio?space=confessions'), 'Author Studio');
+});
+
+test('Auth Interceptor: authorizedFetch refreshes expired token once and retries with fresh Bearer token', async () => {
+  let refreshCount = 0;
+  let callCount = 0;
+  const authHeadersSeen: string[] = [];
+
+  const mockFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    callCount += 1;
+    const headers = (init?.headers || {}) as Record<string, string>;
+    authHeadersSeen.push(headers.Authorization || '');
+    if (headers.Authorization === 'Bearer expired-token') {
+      return new Response(JSON.stringify({ message: 'Expired' }), { status: 401 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof fetch;
+
+  const mockRefresh = async () => {
+    refreshCount += 1;
+    return { success: true, token: 'fresh-token' };
+  };
+
+  const res = await authorizedFetch('/api/analytics/author', {}, 'expired-token', false, {
+    fetcher: mockFetch,
+    refresher: mockRefresh,
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(callCount, 2);
+  assert.equal(refreshCount, 1);
+  assert.deepEqual(authHeadersSeen, ['Bearer expired-token', 'Bearer fresh-token']);
 });

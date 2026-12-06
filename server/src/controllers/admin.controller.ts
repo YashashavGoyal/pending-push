@@ -3,6 +3,7 @@ import { AuthService } from '../services/auth.service.js';
 import { AdminService } from '../services/admin.service.js';
 import { AdminLoginInput } from '../validators/auth.validator.js';
 import { parseClientDeviceInfo } from '../utils/device-parser.js';
+import { config } from '../config/env.js';
 
 export class AdminController {
   constructor(
@@ -18,7 +19,7 @@ export class AdminController {
     reply.setCookie('refreshToken', result.refreshToken, {
       path: '/',
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: config.nodeEnv === 'production',
       sameSite: 'lax',
       signed: true,
       maxAge: 30 * 24 * 60 * 60,
@@ -35,8 +36,8 @@ export class AdminController {
   };
 
   public getUsers = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const query = request.query as { limit?: string; cursor?: string };
-    const limit = parseInt(query.limit || '50', 10);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 50));
     const result = await this.adminService.getAllUsers(limit, query.cursor);
     reply.status(200).send({
       success: true,
@@ -58,31 +59,41 @@ export class AdminController {
 
   public getUserPosts = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const params = request.params as { id: string };
-    const result = await this.adminService.getUserPosts(params.id);
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 20));
+    const result = await this.adminService.getUserPosts(params.id, limit, query.cursor);
     reply.status(200).send({
       success: true,
-      message: 'Post Fetched Succesfully',
+      message: 'Posts Fetched Successfully',
       posts: result.items,
+      hasMore: result.hasMore,
+      nextCursor: result.nextCursor,
     });
   };
 
-  public getPosts = async (_request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const result = await this.adminService.getAllPosts();
+  public getPosts = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 50));
+    const result = await this.adminService.getAllPosts(limit, query.cursor);
     reply.status(200).send({
       success: true,
       message: 'Successfully Fetched Posts',
       posts: result.items,
       hasMore: result.hasMore,
+      nextCursor: result.nextCursor,
     });
   };
 
-  public getContacts = async (_request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const result = await this.adminService.getAllContacts();
+  public getContacts = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = (request.query as { limit?: number; cursor?: string }) || {};
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 50));
+    const result = await this.adminService.getAllContacts(limit, query.cursor);
     reply.status(200).send({
       success: true,
       message: 'Successfully Fetched Contacts',
       contacts: result.items,
-      messageList: result.items,
+      hasMore: result.hasMore,
+      nextCursor: result.nextCursor,
     });
   };
 
@@ -101,6 +112,31 @@ export class AdminController {
       success: true,
       message: `Pruned ${deletedCount} expired or revoked sessions`,
       deletedCount,
+    });
+  };
+
+  public getReports = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const query = (request.query as { limit?: number }) || {};
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 50));
+    const reports = await this.adminService.getPendingReports(limit);
+
+    reply.status(200).send({
+      success: true,
+      message: 'Pending moderation reports fetched',
+      reports,
+    });
+  };
+
+  public resolveReport = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    const params = request.params as { id: string };
+    const body = request.body as { action: 'dismiss' | 'redact' };
+    const adminId = request.userId || '';
+
+    await this.adminService.resolveReport(params.id, body.action, adminId);
+
+    reply.status(200).send({
+      success: true,
+      message: body.action === 'redact' ? 'Post redacted and reports resolved' : 'Report dismissed',
     });
   };
 }

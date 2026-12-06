@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_USER_CONFIG } from '../types/index.js';
+import { safeHttpUrlSchema } from './post.validator.js';
 
 export const userPrivacyConfigSchema = z
   .object({
@@ -46,7 +47,7 @@ export const updateUserProfileSchema = z
   .object({
     name: z.string().trim().min(2).max(100).optional(),
     bio: z.string().max(300).optional().nullable(),
-    avatarUrl: z.string().url().optional().or(z.literal('')).nullable(),
+    avatarUrl: safeHttpUrlSchema.optional().or(z.literal('')).nullable(),
   })
   .strict();
 

@@ -9,8 +9,7 @@ export const posts = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     authorId: uuid('author_id')
-      .references(() => users.id, { onDelete: 'cascade' })
-      .notNull(),
+      .references(() => users.id, { onDelete: 'set null' }),
     title: varchar('title', { length: 255 }).notNull(),
     slug: varchar('slug', { length: 300 }).notNull().unique(),
     summary: varchar('summary', { length: 500 }),
