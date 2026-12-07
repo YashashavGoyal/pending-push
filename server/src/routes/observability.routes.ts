@@ -8,11 +8,13 @@ export interface ReadinessCheckResult {
   ok: boolean;
   latencyMs: number;
   error?: string;
+  skipped?: boolean;
 }
 
 export interface ObservabilityChecks {
   checkDatabase?: () => Promise<ReadinessCheckResult>;
   checkRealtime?: () => Promise<ReadinessCheckResult>;
+  checkRedis?: () => Promise<ReadinessCheckResult>;
 }
 
 const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -110,21 +112,29 @@ export const registerObservabilityRoutes = (
   fastify.get('/health', livenessHandler);
   fastify.get('/health/live', livenessHandler);
 
-  // Internal readiness probe (checks DB + OmniSocket dependencies)
+  // Internal readiness probe (checks DB + OmniSocket + optional Redis dependencies)
   fastify.get('/health/ready', async (request: FastifyRequest, reply: FastifyReply) => {
     if (!isAuthorizedInternalRequest(request)) {
       return reply.status(403).send({ success: false, message: 'Forbidden: internal probe only' });
     }
 
-    const [database, realtime] = await Promise.all([checkDatabase(), checkRealtime()]);
-    const isReady = database.ok;
+    const [database, realtime, redis] = await Promise.all([
+      checkDatabase(),
+      checkRealtime(),
+      checks?.checkRedis ? checks.checkRedis() : Promise.resolve(undefined),
+    ]);
+
+    const redisRequiredAndFailed = config.deployment.mode === 'multi' && (!redis || !redis.ok);
+    const isReady = database.ok && !redisRequiredAndFailed;
 
     return reply.status(isReady ? 200 : 503).send({
       status: isReady ? 'ready' : 'not_ready',
+      mode: config.deployment.mode,
       timestamp: new Date().toISOString(),
       checks: {
         database,
         realtime,
+        ...(redis ? { redis } : {}),
       },
     });
   });

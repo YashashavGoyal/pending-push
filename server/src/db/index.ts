@@ -7,9 +7,9 @@ let client: postgres.Sql;
 
 if (config.databaseUrl) {
   client = postgres(config.databaseUrl, {
-    max: 10,
-    idle_timeout: 20,
-    connect_timeout: 10,
+    max: config.db.poolMax,
+    idle_timeout: config.db.idleTimeoutSeconds,
+    connect_timeout: config.db.connectTimeoutSeconds,
   });
 } else if (config.nodeEnv === 'production') {
   throw new Error('CRITICAL: DATABASE_URL environment variable must be set in production.');

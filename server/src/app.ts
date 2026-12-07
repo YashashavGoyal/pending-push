@@ -44,7 +44,8 @@ import { RealtimeService } from './services/realtime.service.js';
 import { EmailService, IEmailService } from './services/email.service.js';
 import { RealtimeController } from './controllers/realtime.controller.js';
 import { registerObservabilityRoutes, ObservabilityChecks } from './routes/observability.routes.js';
-import { extractVerifiedUserId, hybridRateLimitKey } from './utils/rate-limit-keys.js';
+import { extractVerifiedUserId, globalRateLimitKey } from './utils/rate-limit-keys.js';
+import { checkRedisHealth, createRateLimitRedisClient, RedisRateLimitClient } from './utils/redis.js';
 
 export interface AppDependencies {
   userRepository?: IUserRepository;
@@ -58,12 +59,13 @@ export interface AppDependencies {
   realtimeService?: RealtimeService;
   emailService?: IEmailService;
   observabilityChecks?: ObservabilityChecks;
+  redisClient?: RedisRateLimitClient | null;
   enableRateLimitInTest?: boolean;
 }
 
 export const createApp = async (dependencies?: AppDependencies): Promise<FastifyInstance> => {
   const fastify = Fastify({
-    trustProxy: true,
+    trustProxy: config.server.trustProxy,
     logger: {
       level: config.nodeEnv === 'development' ? 'info' : 'warn',
     },
@@ -82,8 +84,8 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
   const allowedOrigins = Array.from(
     new Set(
       config.nodeEnv === 'production'
-        ? [config.clientUrl].filter(Boolean)
-        : [config.clientUrl, 'http://localhost:5173', 'http://localhost:3000'].filter(Boolean)
+        ? config.allowedClientOrigins
+        : [...config.allowedClientOrigins, 'http://localhost:5173', 'http://localhost:3000'].filter(Boolean)
     )
   );
   await fastify.register(cors, {
@@ -92,12 +94,23 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
     credentials: true,
   });
 
-  // Rate Limiting (Anti-abuse & Credential Stuffing Protection)
+  // Rate Limiting (in-memory on free/single instance; shared Redis when REDIS_URL is configured)
+  const ownsRedisClient = dependencies?.redisClient === undefined && config.rateLimit.store === 'redis' && Boolean(config.redis.url);
+  const resolvedRedisClient: RedisRateLimitClient | null =
+    dependencies?.redisClient !== undefined
+      ? dependencies.redisClient
+      : ownsRedisClient
+      ? createRateLimitRedisClient(config.redis.url)
+      : null;
+
   await fastify.register(rateLimit, {
     global: true,
-    keyGenerator: hybridRateLimitKey,
+    keyGenerator: globalRateLimitKey,
     max: (req) => (extractVerifiedUserId(req) ? 250 : 120),
     timeWindow: '1 minute',
+    skipOnError: true,
+    nameSpace: 'pp:rl:',
+    ...(resolvedRedisClient ? { redis: resolvedRedisClient } : {}),
     allowList: () => config.nodeEnv === 'test' && !dependencies?.enableRateLimitInTest,
   });
 
@@ -107,7 +120,7 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
     hook: 'onRequest',
   });
 
-  if (config.nodeEnv !== 'production') {
+  if (config.server.enableSwagger) {
     // OpenAPI / Swagger Documentation (non-production)
     await fastify.register(swagger, {
       openapi: {
@@ -154,7 +167,14 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
     });
   });
 
-  registerObservabilityRoutes(fastify, dependencies?.observabilityChecks);
+  registerObservabilityRoutes(fastify, {
+    ...dependencies?.observabilityChecks,
+    ...(dependencies?.observabilityChecks?.checkRedis
+      ? { checkRedis: dependencies.observabilityChecks.checkRedis }
+      : resolvedRedisClient
+      ? { checkRedis: () => checkRedisHealth(resolvedRedisClient) }
+      : {}),
+  });
 
   // Dependency Injection Wiring
   const userRepository = dependencies?.userRepository || new UserDrizzleRepository();
@@ -187,6 +207,11 @@ export const createApp = async (dependencies?: AppDependencies): Promise<Fastify
 
   fastify.addHook('onClose', async () => {
     realtimeService.disconnect();
+    if (ownsRedisClient && resolvedRedisClient) {
+      await resolvedRedisClient.quit().catch(() => {
+        resolvedRedisClient.disconnect();
+      });
+    }
   });
 
   const authController = new AuthController(authService);

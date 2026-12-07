@@ -3,7 +3,7 @@ import { AuthService } from '../services/auth.service.js';
 import { AdminService } from '../services/admin.service.js';
 import { AdminLoginInput } from '../validators/auth.validator.js';
 import { parseClientDeviceInfo } from '../utils/device-parser.js';
-import { config } from '../config/env.js';
+import { setRefreshCookie } from '../utils/cookie-options.js';
 
 export class AdminController {
   constructor(
@@ -16,14 +16,7 @@ export class AdminController {
     const clientInfo = parseClientDeviceInfo(request);
     const result = await this.authService.adminLogin(body, clientInfo);
 
-    reply.setCookie('refreshToken', result.refreshToken, {
-      path: '/',
-      httpOnly: true,
-      secure: config.nodeEnv === 'production',
-      sameSite: 'lax',
-      signed: true,
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setRefreshCookie(reply, result.refreshToken);
 
     reply.status(200).send({
       success: true,

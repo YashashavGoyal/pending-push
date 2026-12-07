@@ -9,6 +9,8 @@ const sharedLimiters = new WeakMap<FastifyInstance, Map<string, preHandlerAsyncH
 /**
  * Returns a single shared `@fastify/rate-limit` handler per Fastify instance and bucketId
  * so route aliases (/post vs /posts, /api vs /api/v1, /new vs /) enforce one unified bucket.
+ * Always prefixes keys with `<bucketId>:` so `@fastify/rate-limit`'s RedisStore (whose `child`
+ * leaves method/url undefined for manual limiters) keeps separate action buckets isolated.
  */
 export function getSharedLimiter(
   fastify: FastifyInstance,
@@ -25,7 +27,16 @@ export function getSharedLimiter(
   }
   let limiter = buckets.get(bucketId);
   if (!limiter) {
-    limiter = fastify.rateLimit(options);
+    const baseKeyGen = options.keyGenerator || ipRateLimitKey;
+    const namespacedOptions: RateLimitConfig = {
+      ...options,
+      skipOnError: options.skipOnError ?? true,
+      keyGenerator: async (request: FastifyRequest) => {
+        const key = await baseKeyGen(request);
+        return `${bucketId}:${key}`;
+      },
+    };
+    limiter = fastify.rateLimit(namespacedOptions);
     buckets.set(bucketId, limiter);
   }
   return limiter;
@@ -68,4 +79,9 @@ export function userRateLimitKey(request: FastifyRequest): string {
 export function hybridRateLimitKey(request: FastifyRequest): string {
   const userId = extractVerifiedUserId(request);
   return userId ? `ip_${request.ip}_${userId}` : `ip_${request.ip}`;
+}
+
+/** Namespaced global bucket key so global limits never collide with route limiters in Redis. */
+export function globalRateLimitKey(request: FastifyRequest): string {
+  return `global:${hybridRateLimitKey(request)}`;
 }

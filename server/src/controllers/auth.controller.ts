@@ -3,7 +3,7 @@ import { AuthService } from '../services/auth.service.js';
 import { UnauthorizedError } from '../errors/app-error.js';
 import { RegisterInput, LoginInput, ForgotPasswordInput, ResetPasswordInput } from '../validators/auth.validator.js';
 import { parseClientDeviceInfo } from '../utils/device-parser.js';
-import { config } from '../config/env.js';
+import { setRefreshCookie, clearRefreshCookie } from '../utils/cookie-options.js';
 
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -156,18 +156,11 @@ export class AuthController {
   };
 
   private setRefreshCookie(reply: FastifyReply, refreshToken: string): void {
-    reply.setCookie('refreshToken', refreshToken, {
-      path: '/',
-      httpOnly: true,
-      secure: config.nodeEnv === 'production',
-      sameSite: 'lax',
-      signed: true,
-      maxAge: 30 * 24 * 60 * 60, // 30 days in seconds
-    });
+    setRefreshCookie(reply, refreshToken);
   }
 
   private clearRefreshCookie(reply: FastifyReply): void {
-    reply.clearCookie('refreshToken', { path: '/' });
+    clearRefreshCookie(reply);
   }
 
   private getRefreshToken(request: FastifyRequest): string | undefined {
