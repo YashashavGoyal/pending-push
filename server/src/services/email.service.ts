@@ -1,3 +1,4 @@
+import nodemailer, { type Transporter } from 'nodemailer';
 import { config } from '../config/env.js';
 
 export type EmailCategory = 'security' | 'post' | 'transactional';
@@ -56,12 +57,50 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+export interface EmailServiceOptions {
+  transporter?: Transporter;
+}
+
 export class EmailService implements IEmailService {
   /** In-memory outbox populated in dev/test mode for observability & test assertions. */
   public readonly outbox: EmailMessage[] = [];
+  private smtpTransporter?: Transporter;
+
+  constructor(options?: EmailServiceOptions) {
+    this.smtpTransporter = options?.transporter;
+  }
+
+  private getSmtpTransporter(): Transporter {
+    if (!this.smtpTransporter) {
+      const { host, port, secure, user, pass } = config.email.smtp;
+      this.smtpTransporter = nodemailer.createTransport({
+        host,
+        port,
+        secure,
+        connectionTimeout: 8000,
+        greetingTimeout: 8000,
+        socketTimeout: 10000,
+        ...(user && pass ? { auth: { user, pass } } : {}),
+      });
+    }
+    return this.smtpTransporter;
+  }
 
   public async sendEmail(message: EmailMessage): Promise<EmailSendResult> {
     const provider = config.email.provider;
+
+    if (provider === 'smtp' && config.email.smtp.host) {
+      const transporter = this.getSmtpTransporter();
+      const info = await transporter.sendMail({
+        from: config.email.from,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      });
+
+      return { delivered: true, provider: 'smtp', messageId: info.messageId };
+    }
 
     if (provider === 'resend' && config.email.resendApiKey) {
       const response = await fetch('https://api.resend.com/emails', {
@@ -122,7 +161,7 @@ export class EmailService implements IEmailService {
       );
     } else if (config.nodeEnv === 'production') {
       console.warn(
-        `[EmailService] No external email provider configured (set RESEND_API_KEY or EMAIL_WEBHOOK_URL). Dropped/queued category=${message.category || 'transactional'}.`
+        `[EmailService] No external email provider configured (set SMTP_HOST, RESEND_API_KEY, or EMAIL_WEBHOOK_URL). Dropped/queued category=${message.category || 'transactional'}.`
       );
       return { delivered: false, provider: 'unconfigured' };
     }

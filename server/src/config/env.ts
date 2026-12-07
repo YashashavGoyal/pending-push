@@ -32,12 +32,24 @@ export const config = {
   },
   email: {
     provider: (process.env.EMAIL_PROVIDER?.trim().toLowerCase() ||
-      (process.env.RESEND_API_KEY?.trim()
+      (process.env.SMTP_HOST?.trim()
+        ? 'smtp'
+        : process.env.RESEND_API_KEY?.trim()
         ? 'resend'
         : process.env.EMAIL_WEBHOOK_URL?.trim()
         ? 'webhook'
-        : 'dev')) as 'resend' | 'webhook' | 'dev',
+        : 'dev')) as 'smtp' | 'resend' | 'webhook' | 'dev',
     from: process.env.EMAIL_FROM?.trim() || 'Pending Push <no-reply@pendingpush.dev>',
+    smtp: {
+      host: process.env.SMTP_HOST?.trim() || '',
+      port: (() => {
+        const parsed = Number.parseInt(process.env.SMTP_PORT || '587', 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 587;
+      })(),
+      secure: process.env.SMTP_SECURE?.trim().toLowerCase() === 'true',
+      user: process.env.SMTP_USER?.trim() || '',
+      pass: process.env.SMTP_PASS?.trim() || '',
+    },
     resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
     webhookUrl: process.env.EMAIL_WEBHOOK_URL?.trim() || '',
     webhookSecret: process.env.EMAIL_WEBHOOK_SECRET?.trim() || '',
